@@ -2,7 +2,6 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "../LocaleLink";
-import Logo from "../Logo";
 import { Campo, Erro, TopBar, useIr } from "./shared";
 import { getRepo, jobsModoDemo } from "@/lib/jobs";
 import { DEMO_ACESSOS } from "@/lib/jobs/demo-seed";
@@ -39,11 +38,8 @@ export default function AdminLogin() {
 
   return (
     <>
-      <TopBar />
+      <TopBar titulo="Acesso interno" />
       <main className="js-auth">
-        <Link href={ROUTES.jobs} className="js-auth__logo mn-focus" aria-label="Méritum Hotéis, Carreiras">
-          <Logo variant="horizontal" tone="azul" height={36} />
-        </Link>
         <div className="js-card js-auth__card">
           <h1 className="js-h1">Acesso interno</h1>
           <p className="js-sub">Painel do RH e da Diretoria.</p>

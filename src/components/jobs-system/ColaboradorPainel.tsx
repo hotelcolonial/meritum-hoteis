@@ -28,7 +28,7 @@ export default function ColaboradorPainel() {
 
   return (
     <>
-      <TopBar titulo="Área do colaborador" usuario={perfil.nome} onSair={sair} inicio={ROUTES.jobsPainel} />
+      <TopBar titulo="Área do colaborador" usuario={perfil.nome} papel="Colaborador" onSair={sair} inicio={ROUTES.jobsPainel} />
       <main className="js-page">
         <div className="js-pagehead">
           <div>

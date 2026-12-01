@@ -9,6 +9,8 @@ import { localePath } from "@/i18n/config";
 import { useLocale } from "@/i18n/LocaleProvider";
 import { jobsModoDemo } from "@/lib/jobs";
 
+const ROUTES_JOBS = "/jobs";
+
 /** Navegação que mantém o idioma (/es, /en) */
 export function useIr() {
   const router = useRouter();
@@ -32,10 +34,13 @@ export function DemoBar() {
 }
 
 /**
- * Topo das telas do sistema: barra do modo demo + barra superior de 56px (logo azul, título da área,
- * usuário, papel e Sair). Nos logins, só a barra do modo demo.
+ * Topo das telas do sistema: barra azul do Jobs (64px, logo branco + "Jobs" em dourado, igual à landing) e,
+ * logo abaixo, a faixa do modo demo. Sem os itens públicos (Início, Vagas...).
+ * Logins: à direita só "Voltar para Carreiras". Painéis: usuário, selo do papel e Sair; no celular, o botão do
+ * menu lateral fica à esquerda do logo.
  */
-export function TopBar({ titulo, usuario, papel, onSair, onMenu, menuAberto, direita, inicio = "/jobs" }: {
+export function TopBar({ titulo, usuario, papel, onSair, onMenu, menuAberto, direita, inicio = ROUTES_JOBS }: {
+  /** Nome da área (leitores de tela) */
   titulo?: string;
   usuario?: string;
   papel?: string;
@@ -43,36 +48,34 @@ export function TopBar({ titulo, usuario, papel, onSair, onMenu, menuAberto, dir
   /** Celular: botão que abre o menu lateral */
   onMenu?: () => void;
   menuAberto?: boolean;
+  /** Links à direita (no lugar de "Voltar para Carreiras") */
   direita?: ReactNode;
   inicio?: string;
 }) {
+  const logado = !!(usuario || onSair);
   return (
     <div className="js-top">
+      <header className="js-bar">
+        {onMenu && (
+          <button type="button" className="js-menubtn" onClick={onMenu} aria-label="Abrir menu" aria-expanded={menuAberto} aria-controls="js-sidebar">
+            <JobsIcon size={20}>{JOBS_ICONS.menu}</JobsIcon>
+          </button>
+        )}
+        <Link href={inicio} className="jh__brand js-bar__brand mn-focus" aria-label={`Méritum Hotéis Jobs${titulo ? `, ${titulo}` : ""}`}>
+          <span className="js-bar__logo js-bar__logo--desk"><Logo variant="horizontal" tone="branco" height={34} /></span>
+          <span className="js-bar__logo js-bar__logo--mob"><Logo variant="horizontal" tone="branco" height={26} /></span>
+          <span className="jh__sep" aria-hidden="true" />
+          <span className="jh__jobs">Jobs</span>
+        </Link>
+        <div className="js-bar__right">
+          {direita}
+          {!logado && !direita && <Link href={ROUTES_JOBS} className="js-barlink">Voltar para Carreiras</Link>}
+          {usuario && <span className="js-bar__name">{usuario}</span>}
+          {papel && <span className="js-rolepill">{papel}</span>}
+          {onSair && <button type="button" className="js-barbtn" onClick={onSair}>Sair</button>}
+        </div>
+      </header>
       <DemoBar />
-      {titulo && (
-        <header className="js-topbar">
-          {onMenu && (
-            <button type="button" className="js-menubtn" onClick={onMenu} aria-label="Abrir menu" aria-expanded={menuAberto} aria-controls="js-sidebar">
-              <JobsIcon size={18}>{JOBS_ICONS.menu}</JobsIcon>
-            </button>
-          )}
-          <Link href={inicio} className="js-topbar__brand mn-focus" aria-label={`Méritum Hotéis, ${titulo}`}>
-            <Logo variant="horizontal" tone="azul" height={24} />
-            <span className="js-topbar__sep" aria-hidden="true" />
-            <span className="js-topbar__title">{titulo}</span>
-          </Link>
-          <div className="js-topbar__right">
-            {direita}
-            {usuario && <span className="js-topbar__name">{usuario}</span>}
-            {papel && <span className="js-tag">{papel}</span>}
-            {onSair && (
-              <button type="button" className="js-btn js-btn--secondary js-btn--sm" onClick={onSair}>
-                <JobsIcon size={16}>{JOBS_ICONS.logout}</JobsIcon>Sair
-              </button>
-            )}
-          </div>
-        </header>
-      )}
     </div>
   );
 }
