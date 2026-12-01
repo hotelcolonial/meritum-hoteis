@@ -226,6 +226,7 @@ export type DenunciaResumo = {
   destino: Destino;
   identificacao: "anonima" | "identificada";
   criadaEm: Data;
+  primeiroRetornoEm: Data | null;
   prazos: Prazos;
 };
 

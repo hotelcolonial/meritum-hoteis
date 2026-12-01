@@ -3,10 +3,12 @@ import HomeHero from "@/components/HomeHero";
 import SiteHeader from "@/components/SiteHeader";
 import JsonLd from "@/components/JsonLd";
 import JobsPage, { JobsSoon, JobsSystemPage } from "@/components/Jobs";
+import Acompanhar from "@/components/jobs-system/Acompanhar";
 import AdminLogin from "@/components/jobs-system/AdminLogin";
 import AdminPainel from "@/components/jobs-system/AdminPainel";
 import ColaboradorLogin from "@/components/jobs-system/ColaboradorLogin";
 import ColaboradorPainel from "@/components/jobs-system/ColaboradorPainel";
+import DenunciaForm from "@/components/jobs-system/DenunciaForm";
 import { jobsSistemaAtivo } from "@/lib/jobs";
 import { CONTENT, type SiteContent } from "@/content";
 import type { Locale } from "@/i18n/config";
@@ -22,7 +24,7 @@ type Def = {
 };
 
 /** Páginas de Carreiras: textos nos dicionários (d.jobs), componentes em components/Jobs.tsx */
-const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsPainel", "jobsAdmin", "jobsAdminPainel"] as const;
+const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel"] as const;
 type JobsKey = (typeof JOBS_KEYS)[number];
 const isJobs = (k: SeoKey): k is JobsKey => (JOBS_KEYS as readonly SeoKey[]).includes(k);
 
@@ -43,6 +45,7 @@ const DEFS: Record<string, Def> = {
   // Páginas do sistema: sempre noindex e fora do sitemap (HIDDEN_PAGES em seo.ts)
   "jobs/colaborador": { seo: "jobsColaborador" },
   "jobs/denuncia": { seo: "jobsDenuncia" },
+  "jobs/denuncia/acompanhar": { seo: "jobsAcompanhar" },
   // Sistema de Carreiras: ligado só com NEXT_PUBLIC_JOBS_BACKEND (modo demo agora); desligado, mostra "em breve"
   "jobs/colaborador/painel": { seo: "jobsPainel" },
   "jobs/admin": { seo: "jobsAdmin" },
@@ -100,10 +103,13 @@ export function renderPage(def: Def, locale: Locale): ReactNode {
 /** Landing, páginas do sistema (com ele ligado) ou "em breve" */
 function renderJobs(key: JobsKey, locale: Locale): ReactNode {
   if (key === "jobs") return <JobsPage locale={locale} />;
-  // Formulário de denúncia: próxima etapa
-  if (key === "jobsDenuncia") return <JobsSoon locale={locale} kind="report" />;
-  if (!jobsSistemaAtivo) return <JobsSoon locale={locale} kind={key === "jobsColaborador" || key === "jobsPainel" ? "employee" : "admin"} />;
+  if (!jobsSistemaAtivo) {
+    const kind = key === "jobsDenuncia" || key === "jobsAcompanhar" ? "report" : key === "jobsColaborador" || key === "jobsPainel" ? "employee" : "admin";
+    return <JobsSoon locale={locale} kind={kind} />;
+  }
   const tela = {
+    jobsDenuncia: <DenunciaForm />,
+    jobsAcompanhar: <Acompanhar />,
     jobsColaborador: <ColaboradorLogin />,
     jobsPainel: <ColaboradorPainel />,
     jobsAdmin: <AdminLogin />,

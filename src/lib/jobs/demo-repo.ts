@@ -183,7 +183,7 @@ function paraPublica(d: Denuncia): DenunciaPublica {
 function paraResumo(d: Denuncia): DenunciaResumo {
   return {
     id: d.id, protocolo: d.protocolo, categoria: d.categoria, unidade: nomeUnidade(d.unidadeId), setor: nomeSetor(d.setorId),
-    status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, prazos: calcularPrazos(d),
+    status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, primeiroRetornoEm: d.primeiroRetornoEm, prazos: calcularPrazos(d),
   };
 }
 

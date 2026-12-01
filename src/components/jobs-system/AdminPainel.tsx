@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
 import AdminColaboradores from "./AdminColaboradores";
+import AdminDenuncias from "./AdminDenuncias";
 import { Carregando, TopBar, useIr } from "./shared";
-import { getRepo, type Resumo, type SessaoInterna } from "@/lib/jobs";
+import { STATUS, getRepo, type Resumo, type SessaoInterna, type StatusDenuncia } from "@/lib/jobs";
 import { ROUTES } from "@/lib/site";
 
 type Secao = { id: string; nome: string; icone: ReactNode; disponivel: boolean };
@@ -12,7 +13,7 @@ type Secao = { id: string; nome: string; icone: ReactNode; disponivel: boolean }
 const SECOES: Secao[] = [
   { id: "visao-geral", nome: "Visão geral", icone: JOBS_ICONS.grid, disponivel: true },
   { id: "colaboradores", nome: "Colaboradores", icone: JOBS_ICONS.people, disponivel: true },
-  { id: "denuncias", nome: "Denúncias", icone: JOBS_ICONS.shield, disponivel: false },
+  { id: "denuncias", nome: "Denúncias", icone: JOBS_ICONS.shield, disponivel: true },
   { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: false },
   { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: false },
   { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: false },
@@ -79,6 +80,7 @@ export default function AdminPainel() {
         <main className="js-content">
           {secao === "visao-geral" && <VisaoGeral />}
           {secao === "colaboradores" && <AdminColaboradores podeEditar={sessao.papel === "rh"} />}
+          {secao === "denuncias" && <AdminDenuncias sessao={sessao} />}
         </main>
       </div>
     </>
@@ -142,6 +144,23 @@ function VisaoGeral() {
               {resumo.porUnidade.map((u) => (
                 <tr key={u.unidade}><td className="js-table__strong">{u.unidade}</td><td className="is-num">{u.ativos}</td><td className="is-num">{u.pendentes}</td></tr>
               ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div className="js-card js-section" style={{ marginTop: 16 }}>
+        <div className="js-card__head">
+          <h2 className="js-h2">Denúncias por status</h2>
+          {resumo.denunciasAtrasadas > 0 ? <span className="js-tag js-tag--err">{resumo.denunciasAtrasadas} {resumo.denunciasAtrasadas === 1 ? "atrasada" : "atrasadas"}</span> : <span className="js-tag js-tag--ok">Nenhuma atrasada</span>}
+        </div>
+        <div className="js-table-wrap">
+          <table className="js-table">
+            <thead><tr><th scope="col">Status</th><th scope="col" className="is-num">Manifestações</th></tr></thead>
+            <tbody>
+              {(Object.keys(STATUS) as StatusDenuncia[]).map((st) => (
+                <tr key={st}><td>{STATUS[st]}</td><td className="is-num">{resumo.denunciasPorStatus[st]}</td></tr>
+              ))}
+              <tr><td className="js-table__strong">Atrasadas</td><td className="is-num js-table__strong">{resumo.denunciasAtrasadas}</td></tr>
             </tbody>
           </table>
         </div>

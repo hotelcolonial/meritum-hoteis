@@ -69,7 +69,7 @@ export function TopBar({ titulo, usuario, papel, onSair, onMenu, menuAberto, dir
         </Link>
         <div className="js-bar__right">
           {direita}
-          {!logado && !direita && <Link href={ROUTES_JOBS} className="js-barlink">Voltar para Carreiras</Link>}
+          {!logado && !direita && <Link href={ROUTES_JOBS} className="js-barlink"><span className="js-hide-mob">Voltar para Carreiras</span><span className="js-show-mob">Carreiras</span></Link>}
           {usuario && <span className="js-bar__name">{usuario}</span>}
           {papel && <span className="js-rolepill">{papel}</span>}
           {onSair && <button type="button" className="js-barbtn" onClick={onSair}>Sair</button>}

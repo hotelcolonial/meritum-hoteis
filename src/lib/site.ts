@@ -22,6 +22,7 @@ export const ROUTES = {
   jobs: "/jobs",
   jobsColaborador: "/jobs/colaborador",
   jobsDenuncia: "/jobs/denuncia",
+  jobsAcompanhar: "/jobs/denuncia/acompanhar",
   jobsPainel: "/jobs/colaborador/painel",
   jobsAdmin: "/jobs/admin",
   jobsAdminPainel: "/jobs/admin/painel",

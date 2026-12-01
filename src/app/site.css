@@ -594,8 +594,9 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 .js-card { background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); box-sizing: border-box; }
 .js-card__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E5E7EB; }
 .js-card__body { padding: 20px; }
-.js-h1 { margin: 0; font-size: 24px; line-height: 1.25; color: #111827; }
-.js-h2 { margin: 0; font-size: 16px; line-height: 1.35; color: #111827; }
+.js-h1 { margin: 0; font-size: 24px; font-weight: 600; line-height: 1.25; color: #111827; }
+.js-h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.35; color: #111827; }
+.js-show-mob { display: none; }
 .js-sub { margin: 4px 0 0; font-size: 14px; color: #6B7280; }
 .js-text { margin: 0; font-size: 14px; color: #374151; }
 .js-pagehead { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 24px; }
@@ -746,6 +747,7 @@ button.js-tile { font: inherit; text-align: left; cursor: pointer; }
 .js-list > li:last-child { border-bottom: 0; }
 .js-note { padding: 12px 14px; border: 1px dashed #D1D5DB; border-radius: 8px; background: #FFFFFF; font-size: 14px; white-space: pre-wrap; }
 .js-detail { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.js-detail .js-timeline { grid-template-columns: 1fr 1fr; row-gap: 14px; }
 .js-kv { margin: 0; display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 8px 12px; font-size: 14px; }
 .js-kv dt { color: #6B7280; }
 .js-kv dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -770,6 +772,8 @@ button.js-tile { font: inherit; text-align: left; cursor: pointer; }
   .js-bar .jh__sep { height: 22px; }
   .js-bar .jh__jobs { font-size: 20px; }
   .js-bar__name { display: none; }
+  .js-hide-mob { display: none; }
+  .js-show-mob { display: inline; }
   .js-bar__right { gap: 8px; }
   .js-content, .js-page { padding: 16px; }
   .js-auth { padding: 32px 16px 48px; }
