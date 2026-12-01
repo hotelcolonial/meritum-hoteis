@@ -29,7 +29,7 @@ function Hero({ locale }: { locale: Locale }) {
       {/* Desktop: metade direita até a borda da tela. Celular: abaixo dos botões, largura total. O degradê (::after) funde com o fundo. */}
       <div className="jb-hero__photo">
         <Image
-          src="/jobs/equipe-restaurante.jpg"
+          src="/jobs/equipe-recepcao.jpg"
           alt={t.heroPhotoAlt}
           fill
           preload

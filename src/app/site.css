@@ -407,15 +407,10 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 /* Hero: 440px, texto à esquerda, foto da metade direita até a borda da tela, onda dourada na base */
 .jb-hero { position: relative; height: 440px; background: #052744; overflow: hidden; }
 .jb-hero__photo { position: absolute; top: 0; right: 0; bottom: 0; width: 50%; }
-/* Foto da equipe do restaurante: 60% 40% deixa as 5 pessoas inteiras e centralizadas; degradê curto (20%) para não apagar a pessoa da ponta esquerda */
+/* Foto da equipe da recepção: 35% 40% deixa a recepcionista e o colega inteiros; degradê curto (15%) para não cobrir o rosto dela */
 .jb-hero__photo { background: #093B6B; }
-.jb-hero__img { object-fit: cover; object-position: 60% 40%; }
-.jb-hero__photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 20%); pointer-events: none; }
-/* Tablet (768 a 1023px): a coluna da foto fica estreita; enquadramento e degradê ajustados para as 5 pessoas continuarem inteiras */
-@media (min-width: 768px) and (max-width: 1023px) {
-  .jb-hero__img { object-position: 56% 40%; }
-  .jb-hero__photo::after { background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 8%); }
-}
+.jb-hero__img { object-fit: cover; object-position: 35% 40%; }
+.jb-hero__photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 15%); pointer-events: none; }
 .jb-hero__grid { position: relative; z-index: 1; height: 100%; display: grid; grid-template-columns: 1fr 1fr; }
 .jb-hero__text { align-self: center; padding: 0 32px 56px 0; }
 .jb-hero__title { margin: 0; font-family: var(--font-sans); font-weight: 700; font-size: clamp(40px, 5vw, 60px); line-height: 1.05; letter-spacing: -0.01em; color: #FFFFFF; }
@@ -520,7 +515,7 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
   .jb-hero__grid { order: 1; display: block; }
   .jb-hero__text { padding: 40px 0 36px; }
   .jb-hero__photo { order: 2; position: relative; width: 100%; height: 260px; }
-  .jb-hero__img { object-position: center 35%; }
+  .jb-hero__img { object-position: 30% 35%; }
   .jb-hero__photo::after { background: linear-gradient(180deg, #052744 0, rgba(5,39,68,0) 40px); }
   .jb-wave { height: 40px; }
   .jb-quick { padding: 32px 0; }

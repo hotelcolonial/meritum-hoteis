@@ -50,7 +50,7 @@ const pt = {
     heroText: "Faça parte de um time que valoriza as pessoas, a hospitalidade e o desenvolvimento profissional.",
     heroJobs: "Ver vagas abertas",
     heroAbout: "Conheça a Méritum",
-    heroPhotoAlt: "Equipe do restaurante da Méritum Hotéis",
+    heroPhotoAlt: "Equipe da recepção atendendo um hóspede",
     quickLabel: "Acessos rápidos",
     quick: [
       { title: "Vagas", text: "Oportunidades nas nossas unidades." },
