@@ -455,7 +455,7 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 .jb-ethics__note { display: flex; align-items: center; gap: 8px; margin: 0; max-width: 230px; font-family: var(--font-sans); font-size: 14px; line-height: 1.45; color: rgba(255,255,255,0.8); }
 
 /* Duas colunas: Por que trabalhar + Vagas abertas */
-.jb-cols { background: #FFFFFF; padding: 0 0 64px; }
+.jb-cols { background: #FFFFFF; padding: 0; }
 .jb-cols__grid { display: grid; grid-template-columns: 55fr 45fr; gap: 24px; align-items: stretch; }
 .jb-why { position: relative; overflow: hidden; background: #052744; border-radius: 16px; padding: 40px 38% 40px 40px; color: #FFFFFF; }
 .jb-why__mark { position: absolute; top: 50%; right: 7%; width: 26%; aspect-ratio: 1; transform: translateY(-50%); background: var(--gold); opacity: 0.9; -webkit-mask: url(/brand/meritum-simbolo-branco.svg) center / contain no-repeat; mask: url(/brand/meritum-simbolo-branco.svg) center / contain no-repeat; }
@@ -484,10 +484,15 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 .jb-jobs__all::-webkit-details-marker { display: none; }
 .jb-jobs__more[open] > .jb-jobs__all { display: none; }
 
-/* Link discreto para o site, antes do rodapé */
-.jb-site { padding-top: 8px; padding-bottom: 40px; text-align: center; }
-.jb-site__link { font-family: var(--font-sans); font-size: 14px; color: #5F5E58; text-decoration: underline; text-decoration-color: #D7DBE0; text-underline-offset: 4px; }
-.jb-site__link:hover { color: #052744; }
+/* Faixa de fechamento "Faça parte do time": 32px depois das duas colunas, 80px antes do rodapé */
+.jb-join { background: #FFFFFF; padding: 32px 0 80px; }
+.jb-join__card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 24px; background: #FAF8F3; border: 1px solid #EDE6D6; border-radius: 16px; padding: 32px 40px; }
+.jb-join__icon { display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; box-sizing: border-box; border: 1.5px solid var(--gold); border-radius: 50%; }
+.jb-join__title { margin: 0; font-family: var(--font-sans); font-weight: 700; font-size: 26px; line-height: 1.2; color: #052744; }
+.jb-join__lead { margin: 8px 0 0; max-width: 560px; font-family: var(--font-sans); font-size: 16px; line-height: 1.55; color: #5F5E58; }
+.jb-join__btns { display: flex; gap: 12px; margin-left: 16px; }
+.jb-btn--navy { border: 1.5px solid #052744; color: #052744; }
+@media (hover: hover) { .jb-btn--navy:hover { background-color: rgba(5,39,68,0.06); } }
 
 @media (max-width: 1023px) {
   .jb-quick__item { flex-direction: column; align-items: flex-start; gap: 12px; padding: 4px 24px; }
@@ -496,6 +501,10 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
   .jb-ethics__bottom { flex-direction: column; align-items: flex-start; }
   .jb-topics { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   .jb-ethics__note { max-width: none; }
+}
+@media (max-width: 1023px) {
+  .jb-join__card { grid-template-columns: auto 1fr; row-gap: 24px; }
+  .jb-join__btns { grid-column: 2; margin-left: 0; flex-wrap: wrap; }
 }
 @media (max-width: 899px) {
   .jb-cols__grid { grid-template-columns: 1fr; }
@@ -531,4 +540,7 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
   .jb-why__title { font-size: 26px; padding-right: 76px; }
   .jb-jobs { padding: 24px; }
   .jb-jobs__empty .jb-btn { width: 100%; }
+  .jb-join__card { grid-template-columns: 1fr; justify-items: center; text-align: center; row-gap: 20px; padding: 32px 24px; }
+  .jb-join__btns { grid-column: auto; flex-direction: column; width: 100%; }
+  .jb-join__btns .jb-btn { width: 100%; }
 }

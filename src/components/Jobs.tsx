@@ -246,10 +246,36 @@ export default function JobsPage({ locale }: { locale: Locale }) {
         </div>
       </section>
       {/* FASE FUTURA: gráficos, quadro "O que podemos melhorar" e depoimentos entram aqui, abaixo das duas colunas. */}
-      <div className="jb-wrap jb-site">
-        <Link href="/" className="jb-site__link mn-focus">{t.siteLink}</Link>
-      </div>
+      <JoinTeam locale={locale} />
     </div>
+  );
+}
+
+/** Faixa de fechamento "Faça parte do time": ícone | texto | botões (empilhado e centralizado no celular) */
+function JoinTeam({ locale }: { locale: Locale }) {
+  const t = getDict(locale).jobs;
+  return (
+    <section className="jb-join" aria-labelledby="jb-join-title">
+      <div className="jb-wrap">
+        <div className="jb-join__card">
+          <span className="jb-join__icon" aria-hidden="true">
+            <JobsIcon size={30}>{JOBS_ICONS.people}</JobsIcon>
+          </span>
+          <div className="jb-join__text">
+            <h2 id="jb-join-title" className="jb-join__title">{t.ctaTitle}</h2>
+            <p className="jb-join__lead">{t.ctaText}</p>
+          </div>
+          <div className="jb-join__btns">
+            <a className="jb-btn jb-btn--gold mn-focus" href={`mailto:${CV_EMAIL}?subject=${encodeURIComponent(t.cvSubject)}`}>
+              <JobsIcon size={18}>{JOBS_ICONS.mail}</JobsIcon>{t.openingsCv}
+            </a>
+            <Link href={ROUTES.meritum} className="jb-btn jb-btn--navy mn-focus">
+              {t.heroAbout} <span aria-hidden="true">→</span>
+            </Link>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

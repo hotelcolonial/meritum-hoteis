@@ -45,6 +45,8 @@ const en: Dict = {
     access: "Sign in",
     menuLabel: "Careers menu",
     siteLink: "meritumhoteis.com.br",
+    ctaTitle: "Want to join our team?",
+    ctaText: "Even when there are no open positions, we would love to get to know you. Send your résumé and we will get in touch when an opportunity comes up.",
     heroTitle1: "Careers at",
     heroTitle2: "Méritum Hotéis",
     heroText: "Join a team that values people, hospitality and professional development.",

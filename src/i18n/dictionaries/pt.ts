@@ -43,6 +43,8 @@ const pt = {
     access: "Acessar",
     menuLabel: "Menu de Carreiras",
     siteLink: "meritumhoteis.com.br",
+    ctaTitle: "Quer fazer parte do nosso time?",
+    ctaText: "Mesmo sem vagas abertas, queremos conhecer você. Envie seu currículo e entraremos em contato quando surgir uma oportunidade.",
     heroTitle1: "Carreiras na",
     heroTitle2: "Méritum Hotéis",
     heroText: "Faça parte de um time que valoriza as pessoas, a hospitalidade e o desenvolvimento profissional.",
