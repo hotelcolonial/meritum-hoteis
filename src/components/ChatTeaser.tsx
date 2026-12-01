@@ -1,7 +1,10 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { splitLocale } from "@/i18n/config";
 import { useDict, useLocale } from "@/i18n/LocaleProvider";
+import { isJobsPath } from "@/lib/site";
 
 const DELAY = 1500;
 /** Depois que o pop-up do Bora de Novo fecha, o balão aparece (ou volta) 1s depois */
@@ -43,11 +46,13 @@ function measure(bubble: HTMLElement) {
  * depois (não conta como fechado). Some com a bolha (menu, folha da reserva: regras em site.css). Fechar ou abrir
  * o chat, pelo balão ou direto pela bolha, encerra o balão até a página ser carregada de novo: não há memória
  * entre carregamentos, e como o layout continua montado na navegação entre páginas, ele não volta sem recarregar.
+ * Não aparece nas páginas de Carreiras (/jobs e /jobs/*); lá a bolha da Asksuite também fica escondida (.is-jobs, AsksuiteDock).
  * Estilos em site.css (.mn-chat).
  */
 export default function ChatTeaser() {
   const t = useDict().chatTeaser;
   const locale = useLocale();
+  const onJobs = isJobsPath(splitLocale(usePathname() || "/").path);
   // mounted: está no DOM; shown: animação de entrada aplicada (sai antes de desmontar)
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
@@ -71,6 +76,8 @@ export default function ChatTeaser() {
   }, []);
 
   useEffect(() => {
+    // Carreiras: nem agenda o balão (se ele já estava na tela, o CSS de .is-jobs o esconde)
+    if (onJobs) return;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
     let popupMo: MutationObserver | undefined;
@@ -131,7 +138,7 @@ export default function ChatTeaser() {
       chatRo?.disconnect();
       window.removeEventListener("resize", place);
     };
-  }, [hide, track]);
+  }, [hide, track, onJobs]);
 
   // Entrada: um quadro depois de montar, para a transição partir de opacity 0
   useEffect(() => {

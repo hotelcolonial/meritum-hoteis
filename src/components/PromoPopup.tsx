@@ -3,7 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "./LocaleLink";
-import { ROUTES } from "@/lib/site";
+import { isJobsPath, ROUTES } from "@/lib/site";
 import { splitLocale } from "@/i18n/config";
 import { useLocale } from "@/i18n/LocaleProvider";
 
@@ -46,7 +46,7 @@ function takeLangMark(): boolean {
 
 /**
  * Pop-up do Bora de Novo: abre 6s depois de cada carregamento ou recarga da página (menos na própria
- * página do programa). Uma vez por visita: como o layout continua montado na navegação entre páginas,
+ * página do programa e nas páginas de Carreiras, /jobs e /jobs/*, em todos os idiomas). Uma vez por visita: como o layout continua montado na navegação entre páginas,
  * não reabre sem recarregar. A troca de idioma recarrega a página, então deixa uma marca no
  * sessionStorage para não reabrir. Depois de aparecer, não reabre por 30 minutos (localStorage), nem
  * recarregando ou em nova aba; passado esse tempo, volta a aparecer na próxima recarga ou visita.
@@ -55,7 +55,8 @@ function takeLangMark(): boolean {
  */
 export default function PromoPopup() {
   const locale = useLocale();
-  const onBora = splitLocale(usePathname() || "/").path === ROUTES.bora;
+  const path = splitLocale(usePathname() || "/").path;
+  const noPopup = path === ROUTES.bora || isJobsPath(path);
   // mounted: está no DOM; shown: animação de entrada aplicada (sai antes de desmontar)
   const [mounted, setMounted] = useState(false);
   const [shown, setShown] = useState(false);
@@ -87,7 +88,7 @@ export default function PromoPopup() {
   }, []);
 
   useEffect(() => {
-    if (onBora || done.current) return;
+    if (noPopup || done.current) return;
     let t: ReturnType<typeof setTimeout>;
     const open = () => {
       if (done.current) return;
@@ -100,7 +101,7 @@ export default function PromoPopup() {
     };
     t = setTimeout(open, DELAY);
     return () => clearTimeout(t);
-  }, [onBora, track]);
+  }, [noPopup, track]);
 
   // Entrada: um quadro depois de montar, para a transição partir de opacity 0
   useEffect(() => {

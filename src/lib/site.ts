@@ -24,6 +24,9 @@ export const ROUTES = {
   jobsDenuncia: "/jobs/denuncia",
 } as const;
 
+/** Páginas de Carreiras: /jobs e qualquer /jobs/* (caminho já sem o prefixo de idioma, ver splitLocale) */
+export const isJobsPath = (path: string) => path === ROUTES.jobs || path.startsWith(ROUTES.jobs + "/");
+
 export const HOTELS = [
   { key: "colonial", name: "Hotel Colonial Iguaçu", href: ROUTES.colonial },
   { key: "pousada", name: "Pousada Cataratas", href: ROUTES.pousada },

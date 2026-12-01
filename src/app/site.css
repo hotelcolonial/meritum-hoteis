@@ -271,6 +271,10 @@ select { border-radius: 0; }
 :root.has-popup [id*="asksuite" i], :root.has-popup [class*="asksuite" i],
 :root.has-popup [id*="infochat" i], :root.has-popup [class*="infochat" i],
 :root:has(.bk-sheet, .bk-mobwrap.is-open, .sh-menu) .mn-chat, :root.has-popup .mn-chat { opacity: 0 !important; visibility: hidden !important; pointer-events: none !important; }
+/* Páginas de Carreiras (/jobs e /jobs/*, classe .is-jobs posta pelo AsksuiteDock): sem bolha da Asksuite e sem o balão da Méritum */
+:root.is-jobs [id*="asksuite" i], :root.is-jobs [class*="asksuite" i],
+:root.is-jobs [id*="infochat" i], :root.is-jobs [class*="infochat" i],
+:root.is-jobs .mn-chat { display: none !important; }
 
 /* Calendário de datas no celular (até 767px, BookingWidget.tsx): 12 meses em lista vertical com rolagem,
    dias da semana parados no topo e o resumo de noites parado embaixo. Tablet e desktop não usam estas classes. */
