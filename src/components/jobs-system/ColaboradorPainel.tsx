@@ -3,9 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "../LocaleLink";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
+import AvaliacaoResponder from "./AvaliacaoResponder";
 import DenunciaView, { TAG_STATUS } from "./DenunciaView";
 import { Carregando, TopBar, dataBr, useIr } from "./shared";
-import { CATEGORIAS, STATUS, getRepo, type DenunciaPublica, type PerfilColaborador } from "@/lib/jobs";
+import { CATEGORIAS, STATUS, getRepo, type DenunciaPublica, type MinhaAvaliacao, type PerfilColaborador } from "@/lib/jobs";
 import { ROUTES } from "@/lib/site";
 
 /** /jobs/colaborador/painel: só com sessão de colaborador (sem sessão, volta para o login). */
@@ -14,15 +15,26 @@ export default function ColaboradorPainel() {
   const [perfil, setPerfil] = useState<PerfilColaborador | null>(null);
   const [minhas, setMinhas] = useState<DenunciaPublica[]>([]);
   const [aberta, setAberta] = useState<string | null>(null);
+  const [avaliacao, setAvaliacao] = useState<MinhaAvaliacao | null>(null);
+  const [respondendo, setRespondendo] = useState(false);
+  const [agradecimento, setAgradecimento] = useState(false);
 
   useEffect(() => {
     const repo = getRepo();
-    Promise.all([repo.meuPerfil(), repo.minhasDenuncias()]).then(([p, m]) => {
+    Promise.all([repo.meuPerfil(), repo.minhasDenuncias(), repo.minhaAvaliacao()]).then(([p, m, a]) => {
       if (!p) { ir(ROUTES.jobsColaborador, true); return; }
       setPerfil(p);
       setMinhas(m);
+      setAvaliacao(a);
     });
   }, [ir]);
+
+  const enviada = async () => {
+    setAvaliacao(await getRepo().minhaAvaliacao());
+    setRespondendo(false);
+    setAgradecimento(true);
+    window.scrollTo({ top: 0 });
+  };
 
   const responder = async (id: string, texto: string) => {
     const ok = await getRepo().responderMinhaDenuncia(id, texto);
@@ -48,12 +60,30 @@ export default function ColaboradorPainel() {
             <p className="js-sub">{perfil.cargo} · {perfil.unidade} · {perfil.setor}</p>
           </div>
         </div>
+        {agradecimento && <p className="js-success" role="status" style={{ marginBottom: 16 }}>Respostas enviadas. Obrigado por participar.</p>}
+        {respondendo && avaliacao ? (
+          <AvaliacaoResponder avaliacao={avaliacao} onEnviada={enviada} onCancelar={() => setRespondendo(false)} />
+        ) : (
         <div className="js-tiles">
           <div className="js-card js-tile">
             <JobsIcon size={20}>{JOBS_ICONS.clipboard}</JobsIcon>
             <h2 className="js-h2">Avaliação aberta</h2>
-            <p className="js-tile__text">Quando houver um ciclo de avaliação aberto, ele aparece aqui. Suas respostas são anônimas.</p>
-            <span className="js-tag">Em breve</span>
+            {!avaliacao ? (
+              <>
+                <p className="js-tile__text">Nenhuma avaliação aberta agora. Quando houver, ela aparece aqui.</p>
+                <span className="js-tag">Sem avaliação aberta</span>
+              </>
+            ) : avaliacao.respondidaEm ? (
+              <>
+                <p className="js-tile__text">{avaliacao.ciclo.titulo}</p>
+                <span className="js-tag js-tag--ok">Respondida em {dataBr(avaliacao.respondidaEm)}. Obrigado.</span>
+              </>
+            ) : (
+              <>
+                <p className="js-tile__text">{avaliacao.ciclo.titulo}. Responda até {dataBr(avaliacao.ciclo.fim)}. Suas respostas são anônimas.</p>
+                <button type="button" className="js-btn js-btn--sm" onClick={() => { setAgradecimento(false); setRespondendo(true); }}>Responder</button>
+              </>
+            )}
           </div>
           <a href="#minhas" className="js-card js-tile mn-focus">
             <JobsIcon size={20}>{JOBS_ICONS.lock}</JobsIcon>
@@ -68,6 +98,7 @@ export default function ColaboradorPainel() {
             <span className="js-link">Abrir formulário</span>
           </Link>
         </div>
+        )}
 
         <section id="minhas" className="js-section" style={{ marginTop: 32 }}>
           <div className="js-pagehead" style={{ marginBottom: 16 }}>

@@ -127,44 +127,48 @@ export type EventoAuditoria = {
   em: string;
 };
 
-export type Ciclo = { id: ID; titulo: string; inicio: Data; fim: Data; status: "rascunho" | "aberto" | "encerrado" };
+/* ---------- Avaliações (NR-1) ---------- */
 
-export type Pergunta = {
-  id: ID;
-  cicloId: ID;
-  texto: string;
-  tipo: "escala" | "texto";
-  /** Sobre o trabalho em geral ou sobre a liderança direta */
-  alvo: "trabalho" | "lideranca";
-  ordem: number;
-};
+/** Ciclo de avaliação: rascunho (criado), aberto (recebendo respostas) e encerrado */
+export type Ciclo = { id: ID; titulo: string; inicio: Data; fim: Data; unidadeIds: ID[]; status: "rascunho" | "aberto" | "encerrado" };
 
-/** Só registra que a pessoa respondeu o ciclo (para não responder duas vezes). Nunca ligada às respostas. */
+/** Só registra QUE a pessoa respondeu o ciclo (para não responder duas vezes). Nunca ligada às respostas. */
 export type Participacao = { cicloId: ID; colaboradorId: ID; data: Data };
 
-/** Resposta anônima: sem colaboradorId e sem hora */
+/** Resposta anônima (uma por pergunta): sem colaboradorId e só com a data. Pergunta: id em questionario.ts */
 export type Resposta = {
   id: ID;
   cicloId: ID;
   liderId: ID | null;
   unidadeId: ID;
   setorId: ID;
-  perguntaId: ID;
-  valor: number | string;
+  perguntaId: string;
+  /** 1 a 5 */
+  valor: number;
   data: Data;
 };
 
+/** Comentário livre: separado das respostas, sem colaboradorId e sem data */
+export type ComentarioAvaliacao = { id: ID; cicloId: ID; liderId: ID | null; unidadeId: ID; setorId: ID; texto: string };
+
+export const STATUS_ACAO = { planejada: "Planejada", em_andamento: "Em andamento", concluida: "Concluída" } as const;
+export type StatusAcao = keyof typeof STATUS_ACAO;
+
+/** Ação de melhoria (plano de ação do PGR). "publicada" aparece no quadro da landing /jobs. */
 export type Acao = {
   id: ID;
   titulo: string;
-  descricao: string;
-  responsavel: string;
+  /** id da dimensão do questionário (ou null) */
+  dimensaoId: string | null;
   unidadeId: ID | null;
-  setorId: ID | null;
+  responsavel: string;
   prazo: Data | null;
-  status: "planejada" | "em_andamento" | "concluida";
-  origem: "avaliacao" | "denuncia" | "outro";
+  status: StatusAcao;
+  publicada: boolean;
 };
+export type AcaoInput = Omit<Acao, "id">;
+/** O que a landing pública mostra: só título, dimensão e status */
+export type AcaoPublica = { id: ID; titulo: string; dimensao: string | null; status: StatusAcao };
 
 /* ---------- Sessões e consultas ---------- */
 
@@ -184,7 +188,37 @@ export type Resumo = {
   /** Só as denúncias que o papel pode ver */
   denunciasPorStatus: Record<StatusDenuncia, number>;
   denunciasAtrasadas: number;
+  /** Ciclo aberto: participação geral (nunca por setor) */
+  avaliacaoAberta: { titulo: string; percentual: number } | null;
+  /** Último ciclo encerrado: dimensões em risco Alto (no geral da empresa) */
+  ultimoEncerrado: { titulo: string; dimensoesAlto: string[] } | null;
 };
+
+/** Avaliação do colaborador logado no ciclo aberto */
+export type MinhaAvaliacao = { ciclo: { id: ID; titulo: string; fim: Data }; respondidaEm: Data | null };
+
+/** Participação por unidade (nunca por setor ou líder, para não expor quem faltou) */
+export type ParticipacaoUnidade = { unidade: string; respondentes: number; elegiveis: number; percentual: number };
+
+export type FiltroResultados = { cicloId: ID; unidadeId?: ID; setorId?: ID; liderId?: ID };
+
+/** Resultado agregado de um recorte. Oculto (menos de 5 respondentes): nenhum número. */
+export type ResultadoAvaliacao =
+  | { oculto: true }
+  | {
+      oculto: false;
+      respondentes: number;
+      dimensoes: { id: string; nome: string; nota: number; risco: "baixo" | "moderado" | "alto"; anterior: number | null }[];
+      /** Ciclo usado na comparação */
+      cicloAnterior: string | null;
+      /** Em ordem aleatória e sem data */
+      comentarios: string[];
+    };
+
+export type LiderancaLinha = { lider: string; nota: number; risco: "baixo" | "moderado" | "alto" };
+
+/** Relatório por unidade (exportação para o PGR) */
+export type RelatorioUnidade = { unidade: string; oculto: boolean; dimensoes: { nome: string; nota: number; risco: "baixo" | "moderado" | "alto" }[] };
 
 export type NovaDenuncia = {
   categoria: Categoria;

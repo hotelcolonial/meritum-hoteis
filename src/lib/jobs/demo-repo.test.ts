@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { demoRepo } from "./demo-repo";
+import { DEMO_ACESSOS } from "./demo-seed";
+import { PERGUNTAS } from "./questionario";
+
+/** localStorage e sessionStorage em memória (os testes rodam fora do navegador) */
+class Memoria {
+  private m = new Map<string, string>();
+  getItem(k: string) { return this.m.has(k) ? this.m.get(k)! : null; }
+  setItem(k: string, v: string) { this.m.set(k, String(v)); }
+  removeItem(k: string) { this.m.delete(k); }
+  clear() { this.m.clear(); }
+  key(i: number) { return [...this.m.keys()][i] ?? null; }
+  get length() { return this.m.size; }
+}
+
+const todasCom = (v: number) => Object.fromEntries(PERGUNTAS.map((p) => [p.id, v]));
+
+beforeEach(() => {
+  Object.assign(globalThis, { localStorage: new Memoria(), sessionStorage: new Memoria() });
+});
+
+describe("avaliação do colaborador (regras no repositório)", () => {
+  it("grava a participação e as respostas sem colaboradorId, e não deixa responder duas vezes", async () => {
+    const login = await demoRepo.loginColaborador(DEMO_ACESSOS.cpf, DEMO_ACESSOS.senha);
+    expect(login.ok).toBe(true);
+    const minha = await demoRepo.minhaAvaliacao();
+    expect(minha?.respondidaEm).toBeNull();
+
+    const primeira = await demoRepo.responderAvaliacao(minha!.ciclo.id, todasCom(4), "");
+    expect(primeira.ok).toBe(true);
+    const respostas = JSON.parse(localStorage.getItem("mn_jobs_demo_respostas")!) as Record<string, unknown>[];
+    expect(respostas.every((r) => !("colaboradorId" in r))).toBe(true);
+
+    const segunda = await demoRepo.responderAvaliacao(minha!.ciclo.id, todasCom(4), "");
+    expect(segunda).toEqual({ ok: false, erro: "Você já respondeu esta avaliação." });
+  });
+
+  it("exige todas as perguntas respondidas", async () => {
+    await demoRepo.loginColaborador(DEMO_ACESSOS.cpf, DEMO_ACESSOS.senha);
+    const minha = await demoRepo.minhaAvaliacao();
+    const r = await demoRepo.responderAvaliacao(minha!.ciclo.id, { carga_1: 4 }, "");
+    expect(r.ok).toBe(false);
+  });
+});
+
+describe("painel interno", () => {
+  it("a Diretoria não cria ciclo; o RH cria", async () => {
+    await demoRepo.loginInterno(DEMO_ACESSOS.diretoria, DEMO_ACESSOS.senha);
+    const dados = { titulo: "Teste", inicio: "2027-01-01", fim: "2027-01-31", unidadeIds: ["un_colonial"] };
+    expect((await demoRepo.criarCiclo(dados)).ok).toBe(false);
+    await demoRepo.sairInterno();
+    await demoRepo.loginInterno(DEMO_ACESSOS.rh, DEMO_ACESSOS.senha);
+    expect((await demoRepo.criarCiclo(dados)).ok).toBe(true);
+  });
+
+  it("líder com 3 respostas: resultado oculto, sem número", async () => {
+    await demoRepo.loginInterno(DEMO_ACESSOS.rh, DEMO_ACESSOS.senha);
+    const r = await demoRepo.resultados({ cicloId: "ci_2026_2", liderId: "ld_4" });
+    expect(r).toEqual({ oculto: true });
+    const lideranca = await demoRepo.resultadosLideranca("ci_2026_2");
+    expect(lideranca.haOcultos).toBe(true);
+    expect(lideranca.linhas.length).toBeGreaterThan(0);
+  });
+
+  it("o recorte geral do ciclo encerrado tem dimensões nos três níveis de risco", async () => {
+    await demoRepo.loginInterno(DEMO_ACESSOS.rh, DEMO_ACESSOS.senha);
+    const r = await demoRepo.resultados({ cicloId: "ci_2026_2" });
+    expect(r.oculto).toBe(false);
+    if (!r.oculto) expect(new Set(r.dimensoes.map((d) => d.risco))).toEqual(new Set(["baixo", "moderado", "alto"]));
+  });
+});

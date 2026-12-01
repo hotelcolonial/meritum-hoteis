@@ -4,7 +4,11 @@
  */
 import { digitosVerificadores } from "./cpf";
 import { hoje, somarDias } from "./denuncia-regras";
-import type { Categoria, Colaborador, Destino, EventoAuditoria, Lider, MensagemDenuncia, NotaInterna, Setor, StatusDenuncia, Unidade, UsuarioInterno } from "./types";
+import { PERGUNTAS } from "./questionario";
+import type {
+  Acao, Categoria, Ciclo, Colaborador, ComentarioAvaliacao, Destino, EventoAuditoria, Lider, MensagemDenuncia, NotaInterna,
+  Participacao, Resposta, Setor, StatusDenuncia, Unidade, UsuarioInterno,
+} from "./types";
 
 export const DEMO_SENHA = "demo1234";
 
@@ -208,3 +212,86 @@ export const AUDITORIA_SEED: (Omit<EventoAuditoria, "id" | "em"> & { dias: numbe
 ];
 
 export const DEMO_DENUNCIA = { protocolo: PROTOCOLO_TESTE, senha: SENHA_TESTE };
+
+/* ---------- Avaliações e ações de melhoria fictícias ---------- */
+
+/**
+ * Quem respondeu o ciclo encerrado: 26 de 30. Paulo (Manutenção) fica com só 3 respostas para demonstrar o resultado
+ * oculto. Com 26 respostas em 6 equipes de 5, outras duas equipes também ficam com 4 (e ocultas): é aritmética.
+ */
+const NAO_RESPONDERAM_ENCERRADO = new Set(["cb_08", "cb_17", "cb_19", "cb_29"]);
+/** Já responderam o ciclo aberto (a Ana, cb_01, ainda não) */
+const RESPONDERAM_ABERTO = ["cb_03", "cb_05", "cb_07", "cb_10", "cb_12", "cb_14", "cb_22", "cb_24", "cb_26"];
+
+/** Nota alvo (0 a 100) por dimensão; liderança varia por líder */
+const ALVO_ENCERRADO: Record<string, number> = { carga: 40, autonomia: 72, clareza: 63, apoio: 80, reconhecimento: 62, respeito: 66, equilibrio: 45, lideranca: 74 };
+const ALVO_ABERTO: Record<string, number> = { carga: 48, autonomia: 74, clareza: 70, apoio: 79, reconhecimento: 62, respeito: 68, equilibrio: 51, lideranca: 76 };
+const LIDERANCA_POR_LIDER: Record<string, number> = { ld_1: 84, ld_3: 30, ld_6: 68 };
+
+/** Gerador pseudoaleatório com semente (mesmo resultado a cada carga da demo) */
+function sorteio(semente: number) {
+  let t = semente >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Valor de 1 a 5 em torno da nota alvo (perguntas negativas no sentido inverso) */
+function valorPara(alvo: number, negativa: boolean, aleatorio: () => number): number {
+  const base = negativa ? 5 - (4 * alvo) / 100 : 1 + (4 * alvo) / 100;
+  const ruido = aleatorio() < 0.2 ? -1 : aleatorio() > 0.8 ? 1 : 0;
+  return Math.min(5, Math.max(1, Math.round(base + ruido)));
+}
+
+const COMENTARIOS_SEED: { colaboradorId: string; texto: string }[] = [
+  { colaboradorId: "cb_12", texto: "A escala do restaurante nos fins de semana está pesada, quase sempre falta gente." },
+  { colaboradorId: "cb_02", texto: "Gosto muito da equipe, a gente se ajuda bastante." },
+  { colaboradorId: "cb_06", texto: "Seria bom ter mais retorno sobre o nosso desempenho." },
+  { colaboradorId: "cb_09", texto: "Às vezes chegam pedidos diferentes da recepção e da governança para a mesma tarefa." },
+  { colaboradorId: "cb_23", texto: "Falta tempo de descanso entre o turno da noite e o da manhã." },
+  { colaboradorId: "cb_27", texto: "O treinamento de quem chega poderia ser mais organizado." },
+];
+
+/** Ciclos, participações, respostas (sem colaboradorId) e comentários, com datas a partir de hoje */
+export function seedAvaliacoes(agora = hoje()) {
+  const dia = (n: number) => somarDias(agora, n);
+  const ciclos: Ciclo[] = [
+    { id: "ci_2026_2", titulo: "2026 · 2º semestre", inicio: dia(-80), fim: dia(-50), unidadeIds: ["un_colonial", "un_pousada"], status: "encerrado" },
+    { id: "ci_2027_1", titulo: "2027 · 1º semestre", inicio: dia(-5), fim: dia(25), unidadeIds: ["un_colonial", "un_pousada"], status: "aberto" },
+  ];
+  const participacoes: Participacao[] = [];
+  const respostas: Resposta[] = [];
+  let n = 0;
+  const responder = (ciclo: Ciclo, c: Colaborador, alvo: Record<string, number>, quando: number, semente: number) => {
+    const aleatorio = sorteio(semente);
+    const data = dia(quando);
+    participacoes.push({ cicloId: ciclo.id, colaboradorId: c.id, data });
+    for (const p of PERGUNTAS) {
+      const meta = p.dimensaoId === "lideranca" && c.liderId && LIDERANCA_POR_LIDER[c.liderId] !== undefined ? LIDERANCA_POR_LIDER[c.liderId] : alvo[p.dimensaoId];
+      // A resposta não leva o colaboradorId: só líder, unidade, setor e a data
+      respostas.push({ id: `rs_${++n}`, cicloId: ciclo.id, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, perguntaId: p.id, valor: valorPara(meta, !!p.negativa, aleatorio), data });
+    }
+  };
+  COLABORADORES.forEach((c, i) => {
+    if (!NAO_RESPONDERAM_ENCERRADO.has(c.id)) responder(ciclos[0], c, ALVO_ENCERRADO, -78 + (i % 25), 1000 + i);
+  });
+  RESPONDERAM_ABERTO.forEach((id, i) => {
+    const c = COLABORADORES.find((x) => x.id === id)!;
+    responder(ciclos[1], c, ALVO_ABERTO, -4 + (i % 4), 5000 + i);
+  });
+  const comentarios: ComentarioAvaliacao[] = COMENTARIOS_SEED.map(({ colaboradorId, texto }, i) => {
+    const c = COLABORADORES.find((x) => x.id === colaboradorId)!;
+    return { id: `cm_${i + 1}`, cicloId: "ci_2026_2", liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, texto };
+  });
+  return { ciclos, participacoes, respostas, comentarios };
+}
+
+export const ACOES_SEED: Acao[] = [
+  { id: "ac_1", titulo: "Comunicação entre áreas", dimensaoId: "clareza", unidadeId: "un_colonial", responsavel: "Ricardo Alves Moreira", prazo: null, status: "em_andamento", publicada: true },
+  { id: "ac_2", titulo: "Reconhecimento e feedback", dimensaoId: "reconhecimento", unidadeId: null, responsavel: "Equipe de RH", prazo: null, status: "planejada", publicada: true },
+  { id: "ac_3", titulo: "Revisão das escalas do restaurante", dimensaoId: "carga", unidadeId: "un_colonial", responsavel: "Renata Souza Prado", prazo: null, status: "em_andamento", publicada: false },
+  { id: "ac_4", titulo: "Pausas e descanso entre turnos", dimensaoId: "equilibrio", unidadeId: null, responsavel: "Equipe de RH", prazo: null, status: "planejada", publicada: false },
+];

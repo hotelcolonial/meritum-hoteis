@@ -9,13 +9,16 @@ import {
   calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarProtocolo, gerarSenhaAcompanhamento, hoje,
   normalizarProtocolo, normalizarSenha, somarDias,
 } from "./denuncia-regras";
+import { MIN_RESPOSTAS, contarRespondentes, notasPorDimensao, resultadoDoRecorte } from "./avaliacao-regras";
+import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "./questionario";
 import {
-  AUDITORIA_SEED, COLABORADORES, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
+  ACOES_SEED, AUDITORIA_SEED, COLABORADORES, seedAvaliacoes, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
   SETORES, UNIDADES,
 } from "./demo-seed";
 import type { JobsRepo, LoginColaboradorResultado, Salvar } from "./repo";
 import {
-  CATEGORIAS, DESTINOS, STATUS,
+  CATEGORIAS, DESTINOS, STATUS, STATUS_ACAO,
+  type Acao, type Ciclo, type ComentarioAvaliacao, type Participacao, type ParticipacaoUnidade, type Resposta,
   type Colaborador, type ColaboradorInput, type Denuncia, type DenunciaDetalhe, type DenunciaPublica, type DenunciaResumo,
   type EventoAuditoria, type FiltroColaboradores, type ID, type Lider, type MensagemDenuncia, type NotaInterna,
   type PapelInterno, type SessaoColaborador, type SessaoInterna, type Setor, type StatusDenuncia, type Unidade,
@@ -24,7 +27,7 @@ import {
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "2";
+const VERSAO = "3";
 
 const K = {
   versao: P + "versao",
@@ -40,6 +43,11 @@ const K = {
   mensagens: P + "mensagens",
   notas: P + "notas_internas",
   auditoria: P + "auditoria",
+  ciclos: P + "ciclos",
+  participacoes: P + "participacoes",
+  respostas: P + "respostas",
+  comentarios: P + "comentarios",
+  acoes: P + "acoes",
   sessaoColab: P + "sessao_colaborador",
   sessaoInterna: P + "sessao_interna",
 };
@@ -107,6 +115,12 @@ function carregarSeed() {
   gravar(K.mensagens, MENSAGENS_SEED.map(({ dias, ...m }, i): MensagemDenuncia => ({ ...m, id: `ms_${i + 1}`, criadaEm: dia(dias) })));
   gravar(K.notas, NOTAS_SEED.map(({ dias, ...n }, i): NotaInterna => ({ ...n, id: `nt_${i + 1}`, em: momento(dias, 15) })));
   gravar(K.auditoria, AUDITORIA_SEED.map(({ dias, ...a }, i): EventoAuditoria => ({ ...a, id: `au_${i + 1}`, em: momento(dias, 9 + i) })));
+  const av = seedAvaliacoes(agora);
+  gravar(K.ciclos, av.ciclos);
+  gravar(K.participacoes, av.participacoes);
+  gravar(K.respostas, av.respostas);
+  gravar(K.comentarios, av.comentarios);
+  gravar(K.acoes, ACOES_SEED);
   gravar(K.versao, VERSAO);
 }
 
@@ -236,6 +250,41 @@ function novaMensagemDenunciante(d: Denuncia, texto: string): boolean {
   if (!t || t.length > DESCRICAO_MAX || ENCERRADOS.includes(d.status)) return false;
   gravar(K.mensagens, [...ler<MensagemDenuncia[]>(K.mensagens, []), { id: novoId("ms"), denunciaId: d.id, autor: "denunciante", texto: t, criadaEm: hoje() }]);
   return true;
+}
+
+/* ---------- Avaliações ---------- */
+
+const ciclos = () => ler<Ciclo[]>(K.ciclos, []);
+const participacoes = () => ler<Participacao[]>(K.participacoes, []);
+const respostasDo = (cicloId: ID) => ler<Resposta[]>(K.respostas, []).filter((r) => r.cicloId === cicloId);
+
+/** Elegíveis: colaboradores ativos das unidades do ciclo */
+const elegiveis = (c: Ciclo) => colaboradores().filter((x) => x.ativo && c.unidadeIds.includes(x.unidadeId));
+
+/** Ciclo encerrado anterior (para comparação) */
+const cicloAnterior = (c: Ciclo) =>
+  ciclos().filter((x) => x.status === "encerrado" && x.id !== c.id && x.fim < c.inicio).sort((a, b) => b.fim.localeCompare(a.fim))[0] ?? null;
+
+const embaralhar = <T,>(lista: T[]) => lista.map((v) => [Math.random(), v] as const).sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+
+function noRecorte<T extends { unidadeId: ID; setorId: ID; liderId: ID | null }>(lista: T[], f: { unidadeId?: ID; setorId?: ID; liderId?: ID }) {
+  return lista
+    .filter((r) => !f.unidadeId || r.unidadeId === f.unidadeId)
+    .filter((r) => !f.setorId || r.setorId === f.setorId)
+    .filter((r) => !f.liderId || r.liderId === f.liderId);
+}
+
+const SO_RH = { ok: false as const, erro: "Só o RH pode criar, abrir e encerrar ciclos e cadastrar ações." };
+
+function mudarCiclo(id: ID, muda: (c: Ciclo) => Ciclo | string) {
+  if (!podeEditar()) return SO_RH;
+  const lista = ciclos();
+  const atual = lista.find((c) => c.id === id);
+  if (!atual) return { ok: false as const, erro: "Ciclo não encontrado." };
+  const r = muda(atual);
+  if (typeof r === "string") return { ok: false as const, erro: r };
+  gravar(K.ciclos, lista.map((c) => (c.id === id ? r : c)));
+  return { ok: true as const, valor: r };
 }
 
 /* ---------- Repositório ---------- */
@@ -399,6 +448,19 @@ export const demoRepo: JobsRepo = {
       }),
       denunciasPorStatus: Object.fromEntries((Object.keys(STATUS) as StatusDenuncia[]).map((st) => [st, minhas.filter((d) => d.status === st).length])) as Record<StatusDenuncia, number>,
       denunciasAtrasadas: minhas.filter((d) => calcularPrazos(d).atrasada).length,
+      avaliacaoAberta: (() => {
+        const c = podeLer() ? ciclos().find((x) => x.status === "aberto") : undefined;
+        if (!c) return null;
+        const quem = new Set(participacoes().filter((p) => p.cicloId === c.id).map((p) => p.colaboradorId));
+        const todos = elegiveis(c);
+        return { titulo: c.titulo, percentual: todos.length ? Math.round((todos.filter((x) => quem.has(x.id)).length / todos.length) * 100) : 0 };
+      })(),
+      ultimoEncerrado: (() => {
+        const c = podeLer() ? ciclos().filter((x) => x.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim))[0] : undefined;
+        if (!c) return null;
+        const r = resultadoDoRecorte(respostasDo(c.id));
+        return { titulo: c.titulo, dimensoesAlto: r.oculto ? [] : r.dimensoes.filter((d) => d.risco === "alto").map((d) => d.nome) };
+      })(),
     };
   },
 
@@ -528,6 +590,162 @@ export const demoRepo: JobsRepo = {
     gravar(K.notas, [...ler<NotaInterna[]>(K.notas, []), { id: novoId("nt"), denunciaId: id, autorNome: r.s.nome, texto: t, em: agoraIso() }]);
     auditar(id, r.s, "nota", "Adicionou nota interna");
     return { ok: true, valor: paraDetalhe(denuncias().find((x) => x.id === id)!) };
+  },
+
+  async minhaAvaliacao() {
+    garantirSeed();
+    const s = sessaoColab();
+    const c = s && colaboradores().find((x) => x.id === s.colaboradorId && x.ativo);
+    if (!c) return null;
+    const ciclo = ciclos().find((x) => x.status === "aberto" && x.unidadeIds.includes(c.unidadeId));
+    if (!ciclo) return null;
+    const p = participacoes().find((x) => x.cicloId === ciclo.id && x.colaboradorId === c.id);
+    return { ciclo: { id: ciclo.id, titulo: ciclo.titulo, fim: ciclo.fim }, respondidaEm: p?.data ?? null };
+  },
+
+  async responderAvaliacao(cicloId, respostas, comentario) {
+    garantirSeed();
+    const s = sessaoColab();
+    const c = s && colaboradores().find((x) => x.id === s.colaboradorId && x.ativo);
+    if (!c) return { ok: false, erro: "Sessão expirada. Entre de novo." };
+    const ciclo = ciclos().find((x) => x.id === cicloId);
+    if (!ciclo || ciclo.status !== "aberto" || !ciclo.unidadeIds.includes(c.unidadeId)) return { ok: false, erro: "Esta avaliação não está aberta para você." };
+    if (participacoes().some((x) => x.cicloId === cicloId && x.colaboradorId === c.id)) return { ok: false, erro: "Você já respondeu esta avaliação." };
+    if (PERGUNTAS.some((p) => ![1, 2, 3, 4, 5].includes(respostas[p.id]))) return { ok: false, erro: "Responda todas as perguntas." };
+    const texto = comentario.trim().slice(0, COMENTARIO_MAX);
+    const data = hoje();
+    // 1) Participação: só QUE a pessoa respondeu
+    gravar(K.participacoes, [...participacoes(), { cicloId, colaboradorId: c.id, data }]);
+    // 2) Respostas: sem colaboradorId, só líder, unidade, setor e a data
+    const base = { cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, data };
+    gravar(K.respostas, [...ler<Resposta[]>(K.respostas, []), ...PERGUNTAS.map((p): Resposta => ({ ...base, id: novoId("rs"), perguntaId: p.id, valor: respostas[p.id] }))]);
+    // 3) Comentário: lista separada, sem colaboradorId e sem data
+    if (texto) gravar(K.comentarios, [...ler<ComentarioAvaliacao[]>(K.comentarios, []), { id: novoId("cm"), cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, texto }]);
+    return { ok: true, valor: { data } };
+  },
+
+  async listarCiclos() {
+    garantirSeed();
+    return podeLer() ? [...ciclos()].sort((a, b) => b.inicio.localeCompare(a.inicio)) : [];
+  },
+
+  async criarCiclo(dados) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH;
+    const titulo = dados.titulo.trim();
+    if (!titulo) return { ok: false, erro: "Informe o nome do ciclo." };
+    if (!dados.inicio || !dados.fim || dados.fim < dados.inicio) return { ok: false, erro: "Confira as datas de início e fim." };
+    const unidades = ler<Unidade[]>(K.unidades, []).map((u) => u.id);
+    const unidadeIds = dados.unidadeIds.filter((u) => unidades.includes(u));
+    if (!unidadeIds.length) return { ok: false, erro: "Escolha ao menos uma unidade." };
+    const ciclo: Ciclo = { id: novoId("ci"), titulo, inicio: dados.inicio, fim: dados.fim, unidadeIds, status: "rascunho" };
+    gravar(K.ciclos, [...ciclos(), ciclo]);
+    return { ok: true, valor: ciclo };
+  },
+
+  async abrirCiclo(id) {
+    return mudarCiclo(id, (c) => {
+      if (c.status !== "rascunho") return "Só um ciclo em rascunho pode ser aberto.";
+      if (ciclos().some((x) => x.status === "aberto")) return "Já existe um ciclo aberto. Encerre-o antes de abrir outro.";
+      return { ...c, status: "aberto" };
+    });
+  },
+
+  async encerrarCiclo(id) {
+    return mudarCiclo(id, (c) => (c.status !== "aberto" ? "Só um ciclo aberto pode ser encerrado." : { ...c, status: "encerrado" }));
+  },
+
+  async participacao(cicloId) {
+    garantirSeed();
+    const c = ciclos().find((x) => x.id === cicloId);
+    const vazio = { unidade: "Total", respondentes: 0, elegiveis: 0, percentual: 0 };
+    if (!podeLer() || !c) return { total: vazio, porUnidade: [] };
+    const quem = new Set(participacoes().filter((p) => p.cicloId === cicloId).map((p) => p.colaboradorId));
+    const linha = (unidade: string, lista: Colaborador[]): ParticipacaoUnidade => {
+      const respondentes = lista.filter((x) => quem.has(x.id)).length;
+      return { unidade, respondentes, elegiveis: lista.length, percentual: lista.length ? Math.round((respondentes / lista.length) * 100) : 0 };
+    };
+    const todos = elegiveis(c);
+    const unidades = ler<Unidade[]>(K.unidades, []).filter((u) => c.unidadeIds.includes(u.id));
+    // Só por unidade: por setor ou líder daria para deduzir quem faltou
+    return { total: linha("Total", todos), porUnidade: unidades.map((u) => linha(u.nome, todos.filter((x) => x.unidadeId === u.id))) };
+  },
+
+  async resultados(filtro) {
+    garantirSeed();
+    const c = ciclos().find((x) => x.id === filtro.cicloId);
+    if (!podeLer() || !c) return { oculto: true };
+    const atual = resultadoDoRecorte(noRecorte(respostasDo(c.id), filtro));
+    // Anonimato: abaixo de 5 respondentes não sai nenhum número (nem comentário)
+    if (atual.oculto) return { oculto: true };
+    const ant = cicloAnterior(c);
+    const anterior = ant ? resultadoDoRecorte(noRecorte(respostasDo(ant.id), filtro)) : null;
+    const notaAnterior = (id: string) => (anterior && !anterior.oculto ? anterior.dimensoes.find((d) => d.id === id)?.nota ?? null : null);
+    const comentarios = noRecorte(ler<ComentarioAvaliacao[]>(K.comentarios, []).filter((x) => x.cicloId === c.id), filtro).map((x) => x.texto);
+    return {
+      oculto: false,
+      respondentes: atual.respondentes,
+      dimensoes: atual.dimensoes.map((d) => ({ ...d, anterior: notaAnterior(d.id) })),
+      cicloAnterior: anterior && !anterior.oculto && ant ? ant.titulo : null,
+      comentarios: embaralhar(comentarios),
+    };
+  },
+
+  async resultadosLideranca(cicloId, unidadeId) {
+    garantirSeed();
+    if (!podeLer()) return { linhas: [], haOcultos: false };
+    const resp = noRecorte(respostasDo(cicloId), { unidadeId });
+    const linhas = [];
+    let haOcultos = false;
+    for (const l of ler<Lider[]>(K.lideres, [])) {
+      const doLider = resp.filter((r) => r.liderId === l.id);
+      if (!doLider.length) continue;
+      if (contarRespondentes(doLider) < MIN_RESPOSTAS) { haOcultos = true; continue; }
+      const lid = notasPorDimensao(doLider.filter((r) => r.perguntaId.startsWith("lideranca_")))[0];
+      if (lid) linhas.push({ lider: l.nome, nota: lid.nota, risco: lid.risco });
+    }
+    return { linhas: linhas.sort((a, b) => a.nota - b.nota), haOcultos };
+  },
+
+  async relatorioPorUnidade(cicloId) {
+    garantirSeed();
+    if (!podeLer()) return [];
+    const resp = respostasDo(cicloId);
+    const recortes = [{ id: undefined as ID | undefined, nome: "Todas as unidades" }, ...ler<Unidade[]>(K.unidades, []).map((u) => ({ id: u.id as ID | undefined, nome: u.nome }))];
+    return recortes.map(({ id, nome }) => {
+      const r = resultadoDoRecorte(noRecorte(resp, { unidadeId: id }));
+      return r.oculto ? { unidade: nome, oculto: true, dimensoes: [] } : { unidade: nome, oculto: false, dimensoes: r.dimensoes.map(({ nome: n, nota, risco }) => ({ nome: n, nota, risco })) };
+    });
+  },
+
+  async listarAcoes() {
+    garantirSeed();
+    return podeLer() ? ler<Acao[]>(K.acoes, []) : [];
+  },
+
+  async salvarAcao(dados) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH;
+    const titulo = dados.titulo.trim();
+    if (!titulo) return { ok: false, erro: "Informe o título da ação." };
+    if (!(dados.status in STATUS_ACAO)) return { ok: false, erro: "Status inválido." };
+    const { id, ...resto } = dados;
+    const limpo = { ...resto, titulo, responsavel: dados.responsavel.trim(), dimensaoId: dados.dimensaoId || null, unidadeId: dados.unidadeId || null, prazo: dados.prazo || null };
+    const lista = ler<Acao[]>(K.acoes, []);
+    if (id) {
+      if (!lista.some((a) => a.id === id)) return { ok: false, erro: "Ação não encontrada." };
+      const nova = { ...limpo, id };
+      gravar(K.acoes, lista.map((a) => (a.id === id ? nova : a)));
+      return { ok: true, valor: nova };
+    }
+    const nova = { ...limpo, id: novoId("ac") };
+    gravar(K.acoes, [...lista, nova]);
+    return { ok: true, valor: nova };
+  },
+
+  async acoesPublicadas() {
+    garantirSeed();
+    return ler<Acao[]>(K.acoes, []).filter((a) => a.publicada).map((a) => ({ id: a.id, titulo: a.titulo, dimensao: a.dimensaoId ? NOME_DIMENSAO[a.dimensaoId] ?? null : null, status: a.status }));
   },
 
   async restaurarDemo() {

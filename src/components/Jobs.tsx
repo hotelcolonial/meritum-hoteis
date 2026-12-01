@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "./LocaleLink";
 import JobsHeader from "./JobsHeader";
+import QuadroMelhorias from "./QuadroMelhorias";
 import { JOBS_ICONS, JobsIcon } from "./JobsIcons";
 import { VAGAS } from "@/data/vagas";
 import { localePath, type Locale } from "@/i18n/config";
@@ -252,7 +253,9 @@ export default function JobsPage({ locale }: { locale: Locale }) {
           <Openings locale={locale} />
         </div>
       </section>
-      {/* FASE FUTURA: gráficos, quadro "O que podemos melhorar" e depoimentos entram aqui, abaixo das duas colunas. */}
+      {/* "O que estamos melhorando": só aparece com ao menos uma ação de melhoria publicada pelo RH */}
+      <QuadroMelhorias />
+      {/* FASE FUTURA: gráficos e depoimentos entram aqui, abaixo das duas colunas (só com dados reais). */}
       <JoinTeam locale={locale} />
     </div>
   );

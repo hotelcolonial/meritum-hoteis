@@ -1,4 +1,6 @@
 import type {
+  Acao, AcaoInput, AcaoPublica, Ciclo, FiltroResultados, LiderancaLinha, MinhaAvaliacao, ParticipacaoUnidade,
+  RelatorioUnidade, ResultadoAvaliacao,
   Colaborador, ColaboradorInput, Data, DenunciaDetalhe, DenunciaPublica, DenunciaResumo, FiltroColaboradores,
   FiltroDenuncias, ID, Lider, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
   StatusDenuncia, Unidade,
@@ -64,6 +66,28 @@ export interface JobsRepo {
   mudarStatus(id: ID, status: StatusDenuncia, justificativa: string, respostaFinal?: string): Promise<Salvar<DenunciaDetalhe>>;
   enviarMensagemComissao(id: ID, texto: string): Promise<Salvar<DenunciaDetalhe>>;
   adicionarNotaInterna(id: ID, texto: string): Promise<Salvar<DenunciaDetalhe>>;
+
+  /* Avaliações (NR-1). ANONIMATO: as telas nunca recebem respostas individuais, só agregados; recorte com menos
+     de 5 respondentes volta como { oculto: true }, sem número nenhum. Ciclos: só o RH cria, abre e encerra. */
+  /** Colaborador logado: ciclo aberto da unidade dele e se já respondeu */
+  minhaAvaliacao(): Promise<MinhaAvaliacao | null>;
+  /** Grava a participação (quem respondeu) e, separadas e sem colaboradorId, as respostas e o comentário. Uma vez por ciclo. */
+  responderAvaliacao(cicloId: ID, respostas: Record<string, number>, comentario: string): Promise<Salvar<{ data: Data }>>;
+  listarCiclos(): Promise<Ciclo[]>;
+  criarCiclo(dados: { titulo: string; inicio: Data; fim: Data; unidadeIds: ID[] }): Promise<Salvar<Ciclo>>;
+  abrirCiclo(id: ID): Promise<Salvar<Ciclo>>;
+  encerrarCiclo(id: ID): Promise<Salvar<Ciclo>>;
+  participacao(cicloId: ID): Promise<{ total: ParticipacaoUnidade; porUnidade: ParticipacaoUnidade[] }>;
+  resultados(filtro: FiltroResultados): Promise<ResultadoAvaliacao>;
+  /** Só líderes com 5 ou mais respostas */
+  resultadosLideranca(cicloId: ID, unidadeId?: ID): Promise<{ linhas: LiderancaLinha[]; haOcultos: boolean }>;
+  relatorioPorUnidade(cicloId: ID): Promise<RelatorioUnidade[]>;
+
+  /* Ações de melhoria: o RH cadastra; a Diretoria vê. As publicadas aparecem na landing /jobs. */
+  listarAcoes(): Promise<Acao[]>;
+  salvarAcao(dados: AcaoInput & { id?: ID }): Promise<Salvar<Acao>>;
+  /** Pública (sem login): só as publicadas, com o mínimo de dados */
+  acoesPublicadas(): Promise<AcaoPublica[]>;
 
   /** Só no modo demo: apaga tudo e recarrega os dados fictícios */
   restaurarDemo?(): Promise<void>;

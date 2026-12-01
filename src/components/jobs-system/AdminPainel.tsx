@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
+import AdminAcoes from "./AdminAcoes";
+import AdminAvaliacoes from "./AdminAvaliacoes";
 import AdminColaboradores from "./AdminColaboradores";
 import AdminDenuncias from "./AdminDenuncias";
 import { Carregando, TopBar, useIr } from "./shared";
@@ -14,8 +16,8 @@ const SECOES: Secao[] = [
   { id: "visao-geral", nome: "Visão geral", icone: JOBS_ICONS.grid, disponivel: true },
   { id: "colaboradores", nome: "Colaboradores", icone: JOBS_ICONS.people, disponivel: true },
   { id: "denuncias", nome: "Denúncias", icone: JOBS_ICONS.shield, disponivel: true },
-  { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: false },
-  { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: false },
+  { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: true },
+  { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: true },
   { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: false },
 ];
 
@@ -81,6 +83,8 @@ export default function AdminPainel() {
           {secao === "visao-geral" && <VisaoGeral />}
           {secao === "colaboradores" && <AdminColaboradores podeEditar={sessao.papel === "rh"} />}
           {secao === "denuncias" && <AdminDenuncias sessao={sessao} />}
+          {secao === "avaliacoes" && <AdminAvaliacoes podeEditar={sessao.papel === "rh"} />}
+          {secao === "acoes" && <AdminAcoes podeEditar={sessao.papel === "rh"} />}
         </main>
       </div>
     </>
@@ -146,6 +150,17 @@ function VisaoGeral() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+      <div className="js-card js-section" style={{ marginTop: 16 }}>
+        <div className="js-card__head"><h2 className="js-h2">Avaliações</h2><a href="#avaliacoes" className="js-link">Ver avaliações</a></div>
+        <div className="js-card__body">
+          <dl className="js-kv">
+            <dt>Ciclo aberto</dt>
+            <dd>{resumo.avaliacaoAberta ? <>{resumo.avaliacaoAberta.titulo}: <strong>{resumo.avaliacaoAberta.percentual}%</strong> de participação</> : <span className="js-muted">Nenhum ciclo aberto</span>}</dd>
+            <dt>Risco alto</dt>
+            <dd>{!resumo.ultimoEncerrado ? <span className="js-muted">Nenhum ciclo encerrado</span> : resumo.ultimoEncerrado.dimensoesAlto.length ? <>{resumo.ultimoEncerrado.dimensoesAlto.map((d) => <span key={d} className="js-risk js-risk--alto" style={{ marginRight: 6 }}>{d}</span>)}<span className="js-muted"> no ciclo {resumo.ultimoEncerrado.titulo}</span></> : <span className="js-muted">Nenhuma dimensão em risco alto no ciclo {resumo.ultimoEncerrado.titulo}</span>}</dd>
+          </dl>
         </div>
       </div>
       <div className="js-card js-section" style={{ marginTop: 16 }}>
