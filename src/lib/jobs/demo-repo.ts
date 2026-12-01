@@ -12,12 +12,13 @@ import {
 import { MIN_RESPOSTAS, contarRespondentes, notasPorDimensao, resultadoDoRecorte } from "./avaliacao-regras";
 import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "./questionario";
 import {
-  ACOES_SEED, AUDITORIA_SEED, COLABORADORES, seedAvaliacoes, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
+  ACOES_SEED, AUDITORIA_SEED, COLABORADORES, seedAvaliacoes, seedVagas, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
   SETORES, UNIDADES,
 } from "./demo-seed";
 import type { JobsRepo, LoginColaboradorResultado, Salvar } from "./repo";
 import {
-  CATEGORIAS, DESTINOS, STATUS, STATUS_ACAO,
+  CATEGORIAS, CONTRATOS, DESTINOS, STATUS, STATUS_ACAO,
+  type Vaga, type VagaPublica,
   type Acao, type Ciclo, type ComentarioAvaliacao, type Participacao, type ParticipacaoUnidade, type Resposta,
   type Colaborador, type ColaboradorInput, type Denuncia, type DenunciaDetalhe, type DenunciaPublica, type DenunciaResumo,
   type EventoAuditoria, type FiltroColaboradores, type ID, type Lider, type MensagemDenuncia, type NotaInterna,
@@ -27,7 +28,7 @@ import {
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "4";
+const VERSAO = "5";
 
 const K = {
   versao: P + "versao",
@@ -48,6 +49,7 @@ const K = {
   respostas: P + "respostas",
   comentarios: P + "comentarios",
   acoes: P + "acoes",
+  vagas: P + "vagas",
   sessaoColab: P + "sessao_colaborador",
   sessaoInterna: P + "sessao_interna",
 };
@@ -121,6 +123,7 @@ function carregarSeed() {
   gravar(K.respostas, av.respostas);
   gravar(K.comentarios, av.comentarios);
   gravar(K.acoes, ACOES_SEED);
+  gravar(K.vagas, seedVagas(agora));
   gravar(K.versao, VERSAO);
 }
 
@@ -287,6 +290,40 @@ function mudarCiclo(id: ID, muda: (c: Ciclo) => Ciclo | string) {
   return { ok: true as const, valor: r };
 }
 
+/* ---------- Vagas ---------- */
+
+const vagas = () => ler<Vaga[]>(K.vagas, []);
+const EMAIL_VALIDO = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** "Auxiliar de manutenção" + "Hotel Colonial Iguaçu" → "auxiliar-de-manutencao-hotel-colonial-iguacu" (único) */
+function gerarSlug(titulo: string, unidade: string): string {
+  const base = normalizar(`${titulo} ${unidade}`).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "vaga";
+  const usados = new Set(vagas().map((v) => v.slug));
+  let slug = base;
+  for (let i = 2; usados.has(slug); i++) slug = `${base}-${i}`;
+  return slug;
+}
+
+/** Só o que as páginas públicas precisam (sem ids internos e sem a data de criação) */
+function paraVagaPublica(v: Vaga): VagaPublica {
+  return {
+    slug: v.slug, titulo: v.titulo, contrato: v.contrato, jornada: v.jornada, descricao: v.descricao,
+    requisitos: v.requisitos, beneficios: v.beneficios, email: v.email, publicadaEm: v.publicadaEm, encerradaEm: v.encerradaEm,
+    unidade: nomeUnidade(v.unidadeId) ?? "", setor: nomeSetor(v.setorId) ?? "", status: v.status === "encerrada" ? "encerrada" : "publicada",
+  };
+}
+
+function mudarVaga(id: ID, muda: (v: Vaga) => Vaga | string) {
+  if (!podeEditar()) return { ok: false as const, erro: "Só o RH pode alterar vagas." };
+  const lista = vagas();
+  const atual = lista.find((v) => v.id === id);
+  if (!atual) return { ok: false as const, erro: "Vaga não encontrada." };
+  const r = muda(atual);
+  if (typeof r === "string") return { ok: false as const, erro: r };
+  gravar(K.vagas, lista.map((v) => (v.id === id ? r : v)));
+  return { ok: true as const, valor: r };
+}
+
 /* ---------- Repositório ---------- */
 
 export const demoRepo: JobsRepo = {
@@ -448,6 +485,7 @@ export const demoRepo: JobsRepo = {
       }),
       denunciasPorStatus: Object.fromEntries((Object.keys(STATUS) as StatusDenuncia[]).map((st) => [st, minhas.filter((d) => d.status === st).length])) as Record<StatusDenuncia, number>,
       denunciasAtrasadas: minhas.filter((d) => calcularPrazos(d).atrasada).length,
+      vagasPublicadas: podeLer() ? vagas().filter((v) => v.status === "publicada").length : 0,
       avaliacaoAberta: (() => {
         const c = podeLer() ? ciclos().find((x) => x.status === "aberto") : undefined;
         if (!c) return null;
@@ -746,6 +784,54 @@ export const demoRepo: JobsRepo = {
   async acoesPublicadas() {
     garantirSeed();
     return ler<Acao[]>(K.acoes, []).filter((a) => a.publicada).map((a) => ({ id: a.id, titulo: a.titulo, dimensao: a.dimensaoId ? NOME_DIMENSAO[a.dimensaoId] ?? null : null, status: a.status }));
+  },
+
+  async listarVagas() {
+    garantirSeed();
+    return podeLer() ? [...vagas()].sort((a, b) => b.criadaEm.localeCompare(a.criadaEm)) : [];
+  },
+
+  async salvarVaga(dados) {
+    garantirSeed();
+    if (!podeEditar()) return { ok: false, erro: "Só o RH pode alterar vagas." };
+    const limpa = (l: string[]) => l.map((x) => x.trim()).filter(Boolean);
+    const d = { ...dados, titulo: dados.titulo.trim(), jornada: dados.jornada.trim(), descricao: dados.descricao.trim(), email: dados.email.trim().toLowerCase(), requisitos: limpa(dados.requisitos), beneficios: limpa(dados.beneficios) };
+    if (!d.titulo) return { ok: false, erro: "Informe o título da vaga." };
+    if (!nomeUnidade(d.unidadeId)) return { ok: false, erro: "Escolha a unidade." };
+    if (!nomeSetor(d.setorId)) return { ok: false, erro: "Escolha o setor." };
+    if (!CONTRATOS.includes(d.contrato)) return { ok: false, erro: "Escolha o tipo de contrato." };
+    if (!d.descricao) return { ok: false, erro: "Escreva a descrição da vaga." };
+    if (!EMAIL_VALIDO.test(d.email)) return { ok: false, erro: "Informe um endereço válido para as candidaturas." };
+    const { id, ...campos } = d;
+    if (id) {
+      return mudarVaga(id, (v) => (v.status === "encerrada" ? "Vaga encerrada não pode ser editada." : { ...v, ...campos }));
+    }
+    const nova: Vaga = { ...campos, id: novoId("vg"), slug: gerarSlug(campos.titulo, nomeUnidade(campos.unidadeId) ?? ""), status: "rascunho", criadaEm: hoje(), publicadaEm: null, encerradaEm: null };
+    gravar(K.vagas, [...vagas(), nova]);
+    return { ok: true, valor: nova };
+  },
+
+  async publicarVaga(id) {
+    return mudarVaga(id, (v) => (v.status !== "rascunho" ? "Só uma vaga em rascunho pode ser publicada." : { ...v, status: "publicada", publicadaEm: hoje() }));
+  },
+
+  async despublicarVaga(id) {
+    return mudarVaga(id, (v) => (v.status !== "publicada" ? "Só uma vaga publicada pode voltar para rascunho." : { ...v, status: "rascunho" }));
+  },
+
+  async encerrarVaga(id) {
+    return mudarVaga(id, (v) => (v.status === "encerrada" ? "A vaga já está encerrada." : { ...v, status: "encerrada", encerradaEm: hoje() }));
+  },
+
+  async vagasPublicadas() {
+    garantirSeed();
+    return vagas().filter((v) => v.status === "publicada").sort((a, b) => (b.publicadaEm ?? "").localeCompare(a.publicadaEm ?? "")).map(paraVagaPublica);
+  },
+
+  async vagaPorSlug(slug) {
+    garantirSeed();
+    const v = vagas().find((x) => x.slug === slug && x.status !== "rascunho");
+    return v ? paraVagaPublica(v) : null;
   },
 
   async restaurarDemo() {

@@ -1,4 +1,5 @@
 import type {
+  Vaga, VagaInput, VagaPublica,
   Acao, AcaoInput, AcaoPublica, Ciclo, FiltroResultados, LiderancaLinha, MinhaAvaliacao, ParticipacaoUnidade,
   RelatorioUnidade, ResultadoAvaliacao,
   Colaborador, ColaboradorInput, Data, DenunciaDetalhe, DenunciaPublica, DenunciaResumo, FiltroColaboradores,
@@ -88,6 +89,19 @@ export interface JobsRepo {
   salvarAcao(dados: AcaoInput & { id?: ID }): Promise<Salvar<Acao>>;
   /** Pública (sem login): só as publicadas, com o mínimo de dados */
   acoesPublicadas(): Promise<AcaoPublica[]>;
+
+  /* Vagas: o RH cria, edita, publica, despublica e encerra (sem apagar); a Diretoria só vê.
+     As páginas públicas (landing, /jobs/vagas e /jobs/vagas/[slug]) leem sem login. */
+  listarVagas(): Promise<Vaga[]>;
+  salvarVaga(dados: VagaInput & { id?: ID }): Promise<Salvar<Vaga>>;
+  publicarVaga(id: ID): Promise<Salvar<Vaga>>;
+  /** Volta para rascunho (sai das páginas públicas) */
+  despublicarVaga(id: ID): Promise<Salvar<Vaga>>;
+  encerrarVaga(id: ID): Promise<Salvar<Vaga>>;
+  /** Públicas: só as publicadas, da mais recente para a mais antiga */
+  vagasPublicadas(): Promise<VagaPublica[]>;
+  /** Página da vaga: publicada ou encerrada; rascunho ou inexistente = null */
+  vagaPorSlug(slug: string): Promise<VagaPublica | null>;
 
   /** Só no modo demo: apaga tudo e recarrega os dados fictícios */
   restaurarDemo?(): Promise<void>;

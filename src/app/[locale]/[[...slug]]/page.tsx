@@ -5,7 +5,8 @@ import { isLocale } from "@/i18n/config";
 import { getDict } from "@/i18n/dictionaries";
 import { findPage, renderPage, SLUGS } from "@/lib/pages";
 import { pageMetadata } from "@/lib/seo";
-import { NOINDEX } from "@/lib/site";
+import { localePath } from "@/i18n/config";
+import { NOINDEX, rotaVaga } from "@/lib/site";
 
 type Props = { params: Promise<{ locale: string; slug?: string[] }> };
 
@@ -24,7 +25,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!def || !isLocale(locale)) {
     return { title: { absolute: getDict(isLocale(locale) ? locale : "pt").notFound.title }, robots: NOINDEX ? { index: false, follow: false } : { index: false } };
   }
-  return pageMetadata(def.seo, locale);
+  const meta = pageMetadata(def.seo, locale);
+  // Página de vaga: a URL canônica é a da própria vaga
+  if (def.seo === "jobsVaga" && def.param) return { ...meta, alternates: { canonical: localePath(locale, rotaVaga(def.param)) } };
+  return meta;
 }
 
 export default async function Page({ params }: Props) {

@@ -7,7 +7,7 @@ import { hoje, somarDias } from "./denuncia-regras";
 import { PERGUNTAS } from "./questionario";
 import type {
   Acao, Categoria, Ciclo, Colaborador, ComentarioAvaliacao, Destino, EventoAuditoria, Lider, MensagemDenuncia, NotaInterna,
-  Participacao, Resposta, Setor, StatusDenuncia, Unidade, UsuarioInterno,
+  Participacao, Resposta, Setor, StatusDenuncia, Unidade, UsuarioInterno, Vaga,
 } from "./types";
 
 export const DEMO_SENHA = "demo1234";
@@ -295,3 +295,44 @@ export const ACOES_SEED: Acao[] = [
   { id: "ac_3", titulo: "Revisão das escalas do restaurante", dimensaoId: "carga", unidadeId: "un_colonial", responsavel: "Renata Souza Prado", prazo: null, status: "em_andamento", publicada: false },
   { id: "ac_4", titulo: "Pausas e descanso entre turnos", dimensaoId: "equilibrio", unidadeId: null, responsavel: "Equipe de RH", prazo: null, status: "planejada", publicada: false },
 ];
+
+/* ---------- Vagas fictícias (3 publicadas e 1 rascunho) ---------- */
+
+export function seedVagas(agora = hoje()): Vaga[] {
+  const dia = (n: number) => somarDias(agora, n);
+  const email = "rh@meritumhoteis.com.br";
+  return [
+    {
+      id: "vg_1", slug: "recepcionista-hotel-colonial-iguacu", titulo: "Recepcionista", unidadeId: "un_colonial", setorId: "st_recepcao", contrato: "CLT",
+      jornada: "Escala 6x1, das 14h às 22h",
+      descricao: "Atendimento a hóspedes na chegada e na saída, reservas por telefone e WhatsApp e apoio às demais áreas do hotel para que a estadia seja tranquila do começo ao fim.",
+      requisitos: ["Ensino médio completo", "Experiência com atendimento ao público", "Espanhol ou inglês para conversação", "Disponibilidade para fins de semana e feriados"],
+      beneficios: ["Vale transporte", "Refeição no local", "Plano de saúde após o período de experiência", "Hospedagem com desconto nas propriedades Méritum"],
+      email, status: "publicada", criadaEm: dia(-12), publicadaEm: dia(-10), encerradaEm: null,
+    },
+    {
+      id: "vg_2", slug: "camareira-pousada-cataratas", titulo: "Camareira", unidadeId: "un_pousada", setorId: "st_governanca", contrato: "CLT",
+      jornada: "Escala 6x1, das 7h às 15h20",
+      descricao: "Arrumação e limpeza dos apartamentos e das áreas comuns da pousada, seguindo o padrão de qualidade da Méritum e cuidando dos detalhes que o hóspede percebe.",
+      requisitos: ["Experiência em hotelaria ou limpeza", "Atenção aos detalhes", "Disponibilidade para fins de semana"],
+      beneficios: ["Vale transporte", "Refeição no local", "Cesta básica"],
+      email, status: "publicada", criadaEm: dia(-8), publicadaEm: dia(-6), encerradaEm: null,
+    },
+    {
+      id: "vg_3", slug: "garcom-hotel-colonial-iguacu", titulo: "Garçom", unidadeId: "un_colonial", setorId: "st_aeb", contrato: "Temporário",
+      jornada: "Escala 6x1, almoço e jantar (dezembro a fevereiro)",
+      descricao: "Atendimento no restaurante Villa Colonial durante a alta temporada: montagem do salão, serviço de mesa e de buffet e atendimento a eventos.",
+      requisitos: ["Experiência como garçom ou garçonete", "Boa comunicação", "Disponibilidade à noite e nos fins de semana"],
+      beneficios: ["Vale transporte", "Refeição no local", "Gorjeta dividida entre a equipe"],
+      email, status: "publicada", criadaEm: dia(-4), publicadaEm: dia(-3), encerradaEm: null,
+    },
+    {
+      id: "vg_4", slug: "auxiliar-de-manutencao-hotel-colonial-iguacu", titulo: "Auxiliar de manutenção", unidadeId: "un_colonial", setorId: "st_manutencao", contrato: "CLT",
+      jornada: "Escala 5x2, das 8h às 17h",
+      descricao: "Manutenção preventiva e corretiva das instalações do hotel: elétrica, hidráulica, pintura e cuidados com a área da piscina.",
+      requisitos: ["Experiência com manutenção predial", "Curso de NR10 é um diferencial"],
+      beneficios: ["Vale transporte", "Refeição no local", "Plano de saúde após o período de experiência"],
+      email, status: "rascunho", criadaEm: dia(-1), publicadaEm: null, encerradaEm: null,
+    },
+  ];
+}

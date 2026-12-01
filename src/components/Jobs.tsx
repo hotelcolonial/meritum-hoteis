@@ -3,16 +3,14 @@ import Image from "next/image";
 import Link from "./LocaleLink";
 import JobsHeader from "./JobsHeader";
 import QuadroMelhorias from "./QuadroMelhorias";
+import { DetalheVaga, ListaVagas, VagasCartao } from "./VagasPublicas";
 import { JOBS_ICONS, JobsIcon } from "./JobsIcons";
-import { VAGAS } from "@/data/vagas";
 import { localePath, type Locale } from "@/i18n/config";
 import { getDict } from "@/i18n/dictionaries";
 import { ROUTES } from "@/lib/site";
 
 /** E-mail que recebe currículos */
 const CV_EMAIL = "rh@meritumhoteis.com.br";
-/** Vagas mostradas antes de "Ver todas as vagas" */
-const JOBS_PREVIEW = 4;
 
 /** Onda da base do hero: faixa dourada fina subindo da esquerda para a direita, sobre a curva branca da seção seguinte */
 function HeroWave() {
@@ -175,67 +173,6 @@ function Why({ locale }: { locale: Locale }) {
   );
 }
 
-function Openings({ locale }: { locale: Locale }) {
-  const t = getDict(locale).jobs;
-  const [before, after] = t.openingsEmpty.split("{email}");
-  const row = (v: (typeof VAGAS)[number]) => {
-    const external = /^https?:\/\//.test(v.link);
-    const body = (
-      <>
-        <JobsIcon size={22}>{JOBS_ICONS.briefcase}</JobsIcon>
-        <span className="jb-job__info">
-          <span className="jb-job__title">{v.titulo}</span>
-          {v.contrato && <span className="jb-job__type">{v.contrato}</span>}
-        </span>
-        <span className="jb-job__unit">{v.unidade}</span>
-      </>
-    );
-    return (
-      <li key={v.titulo + v.unidade}>
-        {external ? (
-          <a href={v.link} className="jb-job mn-focus" target="_blank" rel="noopener noreferrer">{body}</a>
-        ) : (
-          <Link href={v.link} className="jb-job mn-focus">{body}</Link>
-        )}
-      </li>
-    );
-  };
-  return (
-    <div id="vagas" className="jb-jobs">
-      <div className="jb-jobs__head">
-        <JobsIcon size={28}>{JOBS_ICONS.star}</JobsIcon>
-        <div>
-          <h2 className="jb-jobs__title">{t.openingsTitle}</h2>
-          <p className="jb-jobs__sub">{t.openingsSub}</p>
-        </div>
-      </div>
-      {VAGAS.length === 0 ? (
-        <div className="jb-jobs__empty">
-          <p>
-            {before}
-            <a className="jb-mail mn-focus" href={`mailto:${CV_EMAIL}`}>{CV_EMAIL}</a>
-            {after}
-          </p>
-          <a className="jb-btn jb-btn--gold mn-focus" href={`mailto:${CV_EMAIL}?subject=${encodeURIComponent(t.cvSubject)}`}>
-            <JobsIcon size={18}>{JOBS_ICONS.mail}</JobsIcon>{t.openingsCv}
-          </a>
-        </div>
-      ) : (
-        <>
-          <ul className="jb-jobs__list">{VAGAS.slice(0, JOBS_PREVIEW).map(row)}</ul>
-          {/* "Ver todas as vagas" abre o resto da lista na própria página (sem JavaScript) */}
-          {VAGAS.length > JOBS_PREVIEW && (
-            <details className="jb-jobs__more">
-              <summary className="jb-jobs__all mn-focus">{t.openingsAll} <span aria-hidden="true">→</span></summary>
-              <ul className="jb-jobs__list">{VAGAS.slice(JOBS_PREVIEW).map(row)}</ul>
-            </details>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
 /** Página /jobs (Carreiras), fase 1: só conteúdo público, com cabeçalho próprio. */
 export default function JobsPage({ locale }: { locale: Locale }) {
   const t = getDict(locale).jobs;
@@ -250,7 +187,8 @@ export default function JobsPage({ locale }: { locale: Locale }) {
       <section className="jb-cols" aria-label={`${t.whyTitle1} ${t.whyTitle2} · ${t.openingsTitle}`}>
         <div className="jb-wrap jb-cols__grid">
           <Why locale={locale} />
-          <Openings locale={locale} />
+          {/* Vagas publicadas, lidas do repositório (Painel interno > Vagas) */}
+          <VagasCartao />
         </div>
       </section>
       {/* "O que estamos melhorando": só aparece com ao menos uma ação de melhoria publicada pelo RH */}
@@ -327,6 +265,28 @@ export function JobsSystemPage({ children }: { children: ReactNode }) {
     <div className="js-app">
       <span id="mn-conteudo" tabIndex={-1} />
       {children}
+    </div>
+  );
+}
+
+/** /jobs/vagas: todas as vagas publicadas, no visual da landing */
+export function JobsVagasPage() {
+  return (
+    <div className="jb">
+      <JobsHeader />
+      <span id="mn-conteudo" tabIndex={-1} />
+      <ListaVagas />
+    </div>
+  );
+}
+
+/** /jobs/vagas/[slug]: página da vaga, no visual da landing */
+export function JobsVagaPage({ slug }: { slug: string }) {
+  return (
+    <div className="jb">
+      <JobsHeader />
+      <span id="mn-conteudo" tabIndex={-1} />
+      <DetalheVaga slug={slug} />
     </div>
   );
 }

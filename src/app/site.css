@@ -499,6 +499,40 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 .jb-improve__pill--concluida { background: #DCFCE7; color: #15803D; }
 @media (max-width: 639px) { .jb-improve__card { padding: 24px; } .jb-improve__item { align-items: flex-start; } }
 
+/* Vagas: lista completa (/jobs/vagas) e página da vaga (/jobs/vagas/[slug]), no visual da landing */
+.jb-vagas { background: #FFFFFF; padding: 40px 0 80px; min-height: 50vh; }
+.jb-vaga__back { display: inline-flex; gap: 6px; font-family: var(--font-sans); font-size: 14px; color: #093B6B; text-decoration: none; }
+.jb-vaga__back:hover { text-decoration: underline; text-underline-offset: 3px; }
+.jb-vagas__title { margin: 16px 0 0; font-family: var(--font-sans); font-weight: 700; font-size: clamp(32px, 4vw, 44px); line-height: 1.1; color: #052744; }
+.jb-vagas__sub { margin: 8px 0 0; font-family: var(--font-sans); font-size: 16px; color: #5F5E58; }
+.jb-vagas__card { margin-top: 28px; }
+a.jb-jobs__all { margin-top: 16px; text-decoration: none; }
+a.jb-jobs__all:hover { text-decoration: underline; text-underline-offset: 3px; }
+.jb-vaga__meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.jb-vaga__pill { padding: 4px 12px; border-radius: 999px; background: #F3F4F6; font-family: var(--font-sans); font-size: 13px; color: #3E4A57; }
+.jb-vaga__grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; margin-top: 36px; }
+.jb-vaga__h2 { margin: 0 0 12px; font-family: var(--font-sans); font-weight: 700; font-size: 22px; color: #052744; }
+.jb-vaga__h2:not(:first-child) { margin-top: 32px; }
+.jb-vaga__text { margin: 0; max-width: 680px; font-family: var(--font-sans); font-size: 16px; line-height: 1.65; color: #3E4A57; white-space: pre-line; }
+.jb-vaga__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.jb-vaga__list li { display: flex; align-items: flex-start; gap: 10px; font-family: var(--font-sans); font-size: 16px; line-height: 1.5; color: #14202C; }
+.jb-vaga__aside { position: sticky; top: 24px; padding: 28px; border-radius: 16px; background: #052744; color: #FFFFFF; }
+.jb-vaga__facts { margin: 0 0 20px; display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; font-family: var(--font-sans); font-size: 14px; }
+.jb-vaga__facts dt { color: rgba(255,255,255,0.7); }
+.jb-vaga__facts dd { margin: 0; color: #FFFFFF; }
+.jb-vaga__apply-text { margin: 0 0 16px; font-family: var(--font-sans); font-size: 14px; line-height: 1.5; color: rgba(255,255,255,0.85); }
+.jb-vaga__apply { width: 100%; }
+.jb-vaga__closed { margin-top: 32px; padding: 24px; border: 1px solid #EDE6D6; border-radius: 16px; background: #FAF8F3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+.jb-vaga__closed p { margin: 0; font-family: var(--font-sans); font-weight: 600; font-size: 18px; color: #052744; }
+@media (max-width: 899px) {
+  .jb-vaga__grid { grid-template-columns: 1fr; gap: 28px; }
+  .jb-vaga__aside { position: static; }
+}
+@media (max-width: 639px) {
+  .jb-vagas { padding: 28px 0 56px; }
+  .jb-vaga__closed .jb-btn { width: 100%; }
+}
+
 /* Faixa de fechamento "Faça parte do time": 32px depois das duas colunas, 80px antes do rodapé */
 .jb-join { background: #FFFFFF; padding: 32px 0 80px; }
 .jb-join__card { display: grid; grid-template-columns: auto 1fr auto; align-items: center; column-gap: 24px; background: #FAF8F3; border: 1px solid #EDE6D6; border-radius: 16px; padding: 32px 40px; }
@@ -725,6 +759,7 @@ textarea.js-input { height: auto; min-height: 96px; padding: 10px 12px; line-hei
 .js-stat__value { font-size: 28px; font-weight: 600; line-height: 1.1; color: #111827; }
 .js-stat .jb-icon { position: absolute; top: 20px; right: 20px; color: #9CA3AF; }
 .js-stat--alert .js-stat__value { color: #B91C1C; }
+@media (min-width: 1280px) { .js-stats--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 .js-democard { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-top: 40px; padding: 16px 20px; }
 .js-democard .js-success { flex-basis: 100%; }
 

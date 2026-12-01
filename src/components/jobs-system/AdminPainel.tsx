@@ -6,6 +6,7 @@ import AdminAcoes from "./AdminAcoes";
 import AdminAvaliacoes from "./AdminAvaliacoes";
 import AdminColaboradores from "./AdminColaboradores";
 import AdminDenuncias from "./AdminDenuncias";
+import AdminVagas from "./AdminVagas";
 import { Carregando, TopBar, useIr } from "./shared";
 import { STATUS, getRepo, type Resumo, type SessaoInterna, type StatusDenuncia } from "@/lib/jobs";
 import { ROUTES } from "@/lib/site";
@@ -18,7 +19,7 @@ const SECOES: Secao[] = [
   { id: "denuncias", nome: "Denúncias", icone: JOBS_ICONS.shield, disponivel: true },
   { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: true },
   { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: true },
-  { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: false },
+  { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: true },
 ];
 
 const secaoDoHash = (): string => {
@@ -85,6 +86,7 @@ export default function AdminPainel() {
           {secao === "denuncias" && <AdminDenuncias sessao={sessao} />}
           {secao === "avaliacoes" && <AdminAvaliacoes podeEditar={sessao.papel === "rh"} />}
           {secao === "acoes" && <AdminAcoes podeEditar={sessao.papel === "rh"} />}
+          {secao === "vagas" && <AdminVagas podeEditar={sessao.papel === "rh"} />}
         </main>
       </div>
     </>
@@ -133,11 +135,12 @@ function VisaoGeral() {
           <p className="js-sub">Resumo do cadastro e do Canal de Ética.</p>
         </div>
       </div>
-      <div className="js-stats">
+      <div className="js-stats js-stats--5">
         <Numero rotulo="Colaboradores ativos" valor={resumo.colaboradoresAtivos} icone={JOBS_ICONS.people} />
         <Numero rotulo="Primeiros acessos pendentes" valor={resumo.primeirosAcessosPendentes} icone={JOBS_ICONS.person} />
         <Numero rotulo="Líderes" valor={resumo.lideres} icone={JOBS_ICONS.star} />
         <Numero rotulo="Denúncias abertas" valor={abertas} icone={JOBS_ICONS.shield} />
+        <Numero rotulo="Vagas publicadas" valor={resumo.vagasPublicadas} icone={JOBS_ICONS.briefcase} />
       </div>
       <div className="js-card js-section" style={{ marginTop: 16 }}>
         <div className="js-card__head"><h2 className="js-h2">Colaboradores por unidade</h2></div>

@@ -77,3 +77,30 @@ describe("painel interno", () => {
     if (!r.oculto) expect(new Set(r.dimensoes.map((d) => d.risco))).toEqual(new Set(["baixo", "moderado", "alto"]));
   });
 });
+
+describe("vagas", () => {
+  const nova = { titulo: "Cozinheira", unidadeId: "un_pousada", setorId: "st_aeb", contrato: "CLT" as const, jornada: "Escala 6x1", descricao: "Preparo do café da manhã.", requisitos: ["Experiência"], beneficios: [], email: "rh@meritumhoteis.com.br" };
+
+  it("seed: 3 publicadas na página pública; rascunho não aparece nem pelo endereço", async () => {
+    const publicas = await demoRepo.vagasPublicadas();
+    expect(publicas.map((v) => v.titulo).sort()).toEqual(["Camareira", "Garçom", "Recepcionista"]);
+    expect(await demoRepo.vagaPorSlug("auxiliar-de-manutencao-hotel-colonial-iguacu")).toBeNull();
+  });
+
+  it("a Diretoria não cria vaga; o RH cria, publica e encerra (a página passa a dizer encerrada)", async () => {
+    await demoRepo.loginInterno(DEMO_ACESSOS.diretoria, DEMO_ACESSOS.senha);
+    expect((await demoRepo.salvarVaga(nova)).ok).toBe(false);
+    await demoRepo.sairInterno();
+    await demoRepo.loginInterno(DEMO_ACESSOS.rh, DEMO_ACESSOS.senha);
+    const criada = await demoRepo.salvarVaga(nova);
+    expect(criada.ok).toBe(true);
+    if (!criada.ok) return;
+    expect(criada.valor.status).toBe("rascunho");
+    expect(criada.valor.slug).toBe("cozinheira-pousada-cataratas");
+    expect((await demoRepo.publicarVaga(criada.valor.id)).ok).toBe(true);
+    expect((await demoRepo.vagasPublicadas()).some((v) => v.slug === criada.valor.slug)).toBe(true);
+    expect((await demoRepo.encerrarVaga(criada.valor.id)).ok).toBe(true);
+    expect((await demoRepo.vagaPorSlug(criada.valor.slug))?.status).toBe("encerrada");
+    expect((await demoRepo.vagasPublicadas()).some((v) => v.slug === criada.valor.slug)).toBe(false);
+  });
+});

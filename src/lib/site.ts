@@ -26,7 +26,17 @@ export const ROUTES = {
   jobsPainel: "/jobs/colaborador/painel",
   jobsAdmin: "/jobs/admin",
   jobsAdminPainel: "/jobs/admin/painel",
+  jobsVagas: "/jobs/vagas",
 } as const;
+
+/** Página de uma vaga: /jobs/vagas/[slug] (slug só com letras minúsculas, números e hífens) */
+export const SLUG_VAGA = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const rotaVaga = (slug: string) => `${ROUTES.jobsVagas}/${slug}`;
+/** "/jobs/vagas/recepcionista-hotel" → "recepcionista-hotel"; outros caminhos → null */
+export function slugDaVaga(path: string): string | null {
+  const m = path.replace(/\/$/, "").match(/^\/jobs\/vagas\/([^/]+)$/);
+  return m && m[1].length <= 90 && SLUG_VAGA.test(m[1]) ? m[1] : null;
+}
 
 /** Páginas de Carreiras: /jobs e qualquer /jobs/* (caminho já sem o prefixo de idioma, ver splitLocale) */
 export const isJobsPath = (path: string) => path === ROUTES.jobs || path.startsWith(ROUTES.jobs + "/");

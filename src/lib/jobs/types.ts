@@ -39,16 +39,35 @@ export type ColaboradorInput = Omit<Colaborador, "id" | "senhaDefinida">;
 export type PapelInterno = "rh" | "diretoria";
 export type UsuarioInterno = { id: ID; nome: string; email: string; papel: PapelInterno };
 
+export const CONTRATOS = ["CLT", "Temporário", "Estágio", "Jovem Aprendiz"] as const;
+export type Contrato = (typeof CONTRATOS)[number];
+export const STATUS_VAGA = { rascunho: "Rascunho", publicada: "Publicada", encerrada: "Encerrada" } as const;
+export type StatusVaga = keyof typeof STATUS_VAGA;
+export const EMAIL_CANDIDATURA = "rh@meritumhoteis.com.br";
+
 export type Vaga = {
   id: ID;
+  /** Endereço da página da vaga (/jobs/vagas/[slug]); fixo depois de criado */
+  slug: string;
   titulo: string;
   unidadeId: ID;
-  contrato: string;
+  setorId: ID;
+  contrato: Contrato;
+  /** Jornada ou escala (texto livre) */
+  jornada: string;
   descricao: string;
-  link: string;
-  publicada: boolean;
+  requisitos: string[];
+  beneficios: string[];
+  /** Para onde vão as candidaturas */
+  email: string;
+  status: StatusVaga;
   criadaEm: Data;
+  publicadaEm: Data | null;
+  encerradaEm: Data | null;
 };
+export type VagaInput = Pick<Vaga, "titulo" | "unidadeId" | "setorId" | "contrato" | "jornada" | "descricao" | "requisitos" | "beneficios" | "email">;
+/** O que as páginas públicas mostram (publicadas e encerradas; rascunho nunca) */
+export type VagaPublica = Omit<Vaga, "id" | "unidadeId" | "setorId" | "criadaEm" | "status"> & { unidade: string; setor: string; status: "publicada" | "encerrada" };
 
 /* ---------- Canal de Ética (denúncias) ---------- */
 
@@ -190,6 +209,7 @@ export type Resumo = {
   denunciasAtrasadas: number;
   /** Ciclo aberto: participação geral (nunca por setor) */
   avaliacaoAberta: { titulo: string; percentual: number } | null;
+  vagasPublicadas: number;
   /** Último ciclo encerrado: dimensões em risco Alto (no geral da empresa) */
   ultimoEncerrado: { titulo: string; dimensoesAlto: string[] } | null;
 };

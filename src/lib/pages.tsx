@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import HomeHero from "@/components/HomeHero";
 import SiteHeader from "@/components/SiteHeader";
 import JsonLd from "@/components/JsonLd";
-import JobsPage, { JobsSoon, JobsSystemPage } from "@/components/Jobs";
+import JobsPage, { JobsSoon, JobsSystemPage, JobsVagaPage, JobsVagasPage } from "@/components/Jobs";
 import Acompanhar from "@/components/jobs-system/Acompanhar";
 import AdminLogin from "@/components/jobs-system/AdminLogin";
 import AdminPainel from "@/components/jobs-system/AdminPainel";
@@ -13,6 +13,7 @@ import { jobsSistemaAtivo } from "@/lib/jobs";
 import { CONTENT, type SiteContent } from "@/content";
 import type { Locale } from "@/i18n/config";
 import { getDict, type Dict } from "@/i18n/dictionaries";
+import { slugDaVaga } from "./site";
 import { breadcrumbLd, ENTITY_ID, faqLd, PAGES, propertyLd, webPageLd, type SeoKey } from "./seo";
 
 type Def = {
@@ -21,10 +22,12 @@ type Def = {
   crumb?: (d: Dict) => string;
   property?: "colonial" | "pousada" | "villa" | "autopark";
   faq?: boolean;
+  /** Parte variável da rota (slug da vaga em /jobs/vagas/[slug]) */
+  param?: string;
 };
 
 /** Páginas de Carreiras: textos nos dicionários (d.jobs), componentes em components/Jobs.tsx */
-const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel"] as const;
+const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"] as const;
 type JobsKey = (typeof JOBS_KEYS)[number];
 const isJobs = (k: SeoKey): k is JobsKey => (JOBS_KEYS as readonly SeoKey[]).includes(k);
 
@@ -50,13 +53,17 @@ const DEFS: Record<string, Def> = {
   "jobs/colaborador/painel": { seo: "jobsPainel" },
   "jobs/admin": { seo: "jobsAdmin" },
   "jobs/admin/painel": { seo: "jobsAdminPainel" },
+  // Vagas no visual da landing; /jobs/vagas/[slug] é resolvida em findPage
+  "jobs/vagas": { seo: "jobsVagas" },
 };
 
 export const SLUGS = Object.keys(DEFS);
 /** A chave é o caminho sem a barra inicial: [] → "", ["jobs", "denuncia"] → "jobs/denuncia" */
 export const findPage = (slug: string[] | undefined): Def | undefined => {
   const key = (slug ?? []).join("/");
-  return Object.hasOwn(DEFS, key) ? DEFS[key] : undefined;
+  if (Object.hasOwn(DEFS, key)) return DEFS[key];
+  const vaga = slugDaVaga("/" + key);
+  return vaga ? { seo: "jobsVaga", param: vaga } : undefined;
 };
 
 export function renderPage(def: Def, locale: Locale): ReactNode {
@@ -83,7 +90,7 @@ export function renderPage(def: Def, locale: Locale): ReactNode {
     return (
       <>
         <JsonLd data={ld} />
-        {renderJobs(def.seo, locale)}
+        {renderJobs(def.seo, locale, def.param)}
       </>
     );
   }
@@ -101,8 +108,11 @@ export function renderPage(def: Def, locale: Locale): ReactNode {
 }
 
 /** Landing, páginas do sistema (com ele ligado) ou "em breve" */
-function renderJobs(key: JobsKey, locale: Locale): ReactNode {
+function renderJobs(key: JobsKey, locale: Locale, param?: string): ReactNode {
   if (key === "jobs") return <JobsPage locale={locale} />;
+  // Vagas: páginas públicas (sem o sistema ligado, mostram "nenhuma vaga")
+  if (key === "jobsVagas") return <JobsVagasPage />;
+  if (key === "jobsVaga") return <JobsVagaPage slug={param ?? ""} />;
   if (!jobsSistemaAtivo) {
     const kind = key === "jobsDenuncia" || key === "jobsAcompanhar" ? "report" : key === "jobsColaborador" || key === "jobsPainel" ? "employee" : "admin";
     return <JobsSoon locale={locale} kind={kind} />;

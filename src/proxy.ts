@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { ROUTES } from "@/lib/site";
+import { ROUTES, slugDaVaga } from "@/lib/site";
 
 const KNOWN = new Set<string>(Object.values(ROUTES));
 
@@ -23,7 +23,8 @@ export function proxy(req: NextRequest) {
   const rest = m ? m[2] || "/" : pathname;
   const url = req.nextUrl.clone();
   let res: NextResponse;
-  if (!KNOWN.has(rest.length > 1 ? rest.replace(/\/$/, "") : rest)) {
+  // Rotas fixas do site e as páginas de vaga (/jobs/vagas/[slug])
+  if (!KNOWN.has(rest.length > 1 ? rest.replace(/\/$/, "") : rest) && !slugDaVaga(rest)) {
     url.pathname = `/${locale}/404`;
     res = NextResponse.rewrite(url, { status: 404 });
   } else if (m) {

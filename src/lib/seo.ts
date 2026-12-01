@@ -26,6 +26,9 @@ export const PAGES = {
   jobsPainel: { path: ROUTES.jobsPainel, image: "/og/meritum.jpg" },
   jobsAdmin: { path: ROUTES.jobsAdmin, image: "/og/meritum.jpg" },
   jobsAdminPainel: { path: ROUTES.jobsAdminPainel, image: "/og/meritum.jpg" },
+  jobsVagas: { path: ROUTES.jobsVagas, image: "/og/meritum.jpg" },
+  /** Página de uma vaga: o caminho real (/jobs/vagas/[slug]) entra na URL canônica em page.tsx */
+  jobsVaga: { path: ROUTES.jobsVagas, image: "/og/meritum.jpg" },
 } as const;
 export type SeoKey = keyof typeof PAGES;
 
@@ -33,7 +36,7 @@ export type SeoKey = keyof typeof PAGES;
  * Carreiras inteira (landing /jobs e o sistema), por enquanto escondida: no ar, sem link no menu nem no rodapé,
  * fora do sitemap e com noindex, nofollow (o proxy também envia X-Robots-Tag: noindex, nofollow).
  */
-export const HIDDEN_PAGES: readonly SeoKey[] = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel"];
+export const HIDDEN_PAGES: readonly SeoKey[] = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"];
 
 /** Títulos e descrições por página. Texto só com dados que já estão no site. */
 const PT: Record<SeoKey, PageText> = {
@@ -125,6 +128,16 @@ const PT: Record<SeoKey, PageText> = {
   jobsAdminPainel: {
     title: "Painel interno | Méritum Hotéis",
     description: "Painel do RH e da Diretoria da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsVagas: {
+    title: "Vagas abertas | Méritum Hotéis",
+    description: "Vagas abertas nas unidades da Méritum Hotéis em Foz do Iguaçu.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsVaga: {
+    title: "Vaga | Méritum Hotéis",
+    description: "Vaga na Méritum Hotéis, em Foz do Iguaçu.",
     imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
   },
 };
@@ -220,6 +233,16 @@ const ES: Record<SeoKey, PageText> = {
     description: "Panel de RR. HH. y de la Dirección de Méritum Hotéis.",
     imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
   },
+  jobsVagas: {
+    title: "Vacantes abiertas | Méritum Hotéis",
+    description: "Vacantes abiertas en las unidades de Méritum Hotéis en Foz do Iguaçu.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
+  jobsVaga: {
+    title: "Vacante | Méritum Hotéis",
+    description: "Vacante en Méritum Hotéis, en Foz do Iguaçu.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
 };
 
 const EN: Record<SeoKey, PageText> = {
@@ -311,6 +334,16 @@ const EN: Record<SeoKey, PageText> = {
   jobsAdminPainel: {
     title: "Internal dashboard | Méritum Hotéis",
     description: "HR and Board dashboard of Méritum Hotéis.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsVagas: {
+    title: "Open positions | Méritum Hotéis",
+    description: "Open positions at Méritum Hotéis properties in Foz do Iguaçu.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsVaga: {
+    title: "Job opening | Méritum Hotéis",
+    description: "Job opening at Méritum Hotéis, in Foz do Iguaçu.",
     imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
   },
 };
