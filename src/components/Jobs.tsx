@@ -4,7 +4,7 @@ import Link from "./LocaleLink";
 import JobsHeader from "./JobsHeader";
 import { JOBS_ICONS, JobsIcon } from "./JobsIcons";
 import { VAGAS } from "@/data/vagas";
-import type { Locale } from "@/i18n/config";
+import { localePath, type Locale } from "@/i18n/config";
 import { getDict } from "@/i18n/dictionaries";
 import { ROUTES } from "@/lib/site";
 
@@ -82,11 +82,8 @@ function QuickAccess({ locale }: { locale: Locale }) {
           );
           return (
             <li key={q.title}>
-              {href.startsWith("#") ? (
-                <a href={href} className="jb-quick__item mn-focus">{body}</a>
-              ) : (
-                <Link href={href} className="jb-quick__item mn-focus">{body}</Link>
-              )}
+              {/* <a> comum também para o sistema: recarrega a página e nenhum script de terceiros segue ativo (ThirdPartyScripts) */}
+              <a href={href.startsWith("#") ? href : localePath(locale, href)} className="jb-quick__item mn-focus">{body}</a>
             </li>
           );
         })}
@@ -119,13 +116,14 @@ function Ethics({ locale }: { locale: Locale }) {
             </div>
             <div className="jb-ethics__cards">
               {cards.map((c) => (
-                <Link key={c.href} href={c.href} className="jb-access mn-focus">
+                // <a> comum: entra no sistema recarregando a página (sem scripts de terceiros, ver ThirdPartyScripts)
+                <a key={c.href} href={localePath(locale, c.href)} className="jb-access mn-focus">
                   <JobsIcon size={28}>{c.icon}</JobsIcon>
                   <JobsIcon size={20} className="jb-access__arrow">{JOBS_ICONS.arrow}</JobsIcon>
                   <span className="jb-access__title">{c.title}</span>
                   <span className="jb-access__text">{c.text}</span>
                   <JobsIcon size={20} className="jb-icon jb-access__lock">{JOBS_ICONS.lock}</JobsIcon>
-                </Link>
+                </a>
               ))}
             </div>
           </div>

@@ -31,6 +31,13 @@ export const ROUTES = {
 /** Páginas de Carreiras: /jobs e qualquer /jobs/* (caminho já sem o prefixo de idioma, ver splitLocale) */
 export const isJobsPath = (path: string) => path === ROUTES.jobs || path.startsWith(ROUTES.jobs + "/");
 
+/**
+ * Páginas do sistema de Carreiras (denúncia, colaborador e painel interno), com ou sem subpáginas, em qualquer idioma
+ * (caminho já sem o prefixo de idioma). Nelas NENHUM script de terceiros é carregado (ThirdPartyScripts.tsx).
+ */
+export const isSistemaPath = (path: string) =>
+  [ROUTES.jobsDenuncia, ROUTES.jobsColaborador, ROUTES.jobsAdmin].some((r) => path === r || path.startsWith(r + "/"));
+
 export const HOTELS = [
   { key: "colonial", name: "Hotel Colonial Iguaçu", href: ROUTES.colonial },
   { key: "pousada", name: "Pousada Cataratas", href: ROUTES.pousada },

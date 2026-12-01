@@ -123,9 +123,7 @@ export default function DenunciaForm() {
       setF(INICIAL);
       setEtapa(6);
       window.scrollTo({ top: 0 });
-      // Analytics: só o evento, sem nenhum dado da manifestação
-      window.dataLayer = window.dataLayer || [];
-      window.dataLayer.push({ event: "denuncia_enviada" });
+      // Sem analytics nas páginas do sistema: nenhum evento é enviado (nem dataLayer)
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível enviar. Tente de novo.");
     } finally {

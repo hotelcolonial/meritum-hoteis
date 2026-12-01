@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import localFont from "next/font/local";
 import { Jost } from "next/font/google";
-import Script from "next/script";
 import "../globals.css";
 import "../site.css";
 import Footer from "@/components/Footer";
@@ -11,6 +10,7 @@ import HashRedirect from "@/components/HashRedirect";
 import AsksuiteDock from "@/components/AsksuiteDock";
 import ChatTeaser from "@/components/ChatTeaser";
 import PromoPopup from "@/components/PromoPopup";
+import ThirdPartyScripts from "@/components/ThirdPartyScripts";
 import JsonLd from "@/components/JsonLd";
 import { LocaleProvider } from "@/i18n/LocaleProvider";
 import { getDict } from "@/i18n/dictionaries";
@@ -86,8 +86,8 @@ export default async function RootLayout({ children, params }: Props) {
           <AsksuiteDock />
           <ChatTeaser />
           <PromoPopup />
-          {/* Chat de atendimento Asksuite (carrega depois que a página fica interativa) */}
-          <Script id="script-infochat" src="https://cdn.asksuite.com/infochat.js?dataConfig=https://control.asksuite.com/api/companies/hotelcolonialiguacu" strategy="afterInteractive" />
+          {/* Scripts de terceiros (Asksuite...): nunca nas páginas do sistema de Carreiras */}
+          <ThirdPartyScripts />
           {/* URLs do site antigo (/#/a-meritum...) só existiam em português */}
           {locale === "pt" && <HashRedirect />}
         </LocaleProvider>

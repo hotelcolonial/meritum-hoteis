@@ -6,8 +6,8 @@ import Link from "./LocaleLink";
 import Logo from "./Logo";
 import { JOBS_ICONS, JobsIcon } from "./JobsIcons";
 import { ROUTES } from "@/lib/site";
-import { splitLocale } from "@/i18n/config";
-import { useDict } from "@/i18n/LocaleProvider";
+import { localePath, splitLocale } from "@/i18n/config";
+import { useDict, useLocale } from "@/i18n/LocaleProvider";
 
 /**
  * Cabeçalho próprio de Carreiras (/jobs e /jobs/*), no lugar do cabeçalho do site.
@@ -18,6 +18,8 @@ export default function JobsHeader() {
   const d = useDict();
   const t = d.jobs;
   const onJobs = splitLocale(usePathname() || "/").path === ROUTES.jobs;
+  // "Acessar" leva ao sistema com <a> comum (recarrega): nenhum script de terceiros da landing segue ativo lá
+  const sistema = localePath(useLocale(), ROUTES.jobsColaborador);
   const [open, setOpen] = useState(false);
   const burgerRef = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -78,14 +80,14 @@ export default function JobsHeader() {
           <Link href={ROUTES.jobs + "#etica"} className="jh__pill jh__pill--gold mn-focus">
             <JobsIcon size={16}>{JOBS_ICONS.shield}</JobsIcon>{t.ethics}
           </Link>
-          <Link href={ROUTES.jobsColaborador} className="jh__pill mn-focus">
+          <a href={sistema} className="jh__pill mn-focus">
             <JobsIcon size={16}>{JOBS_ICONS.person}</JobsIcon>{t.access}
-          </Link>
+          </a>
         </nav>
         <div className="jh__mob sh-mob">
-          <Link href={ROUTES.jobsColaborador} className="jh__pill mn-focus">
+          <a href={sistema} className="jh__pill mn-focus">
             <JobsIcon size={16}>{JOBS_ICONS.person}</JobsIcon>{t.access}
-          </Link>
+          </a>
           <button ref={burgerRef} type="button" aria-label={d.nav.openMenu} aria-expanded={open} onClick={() => setOpen(true)} className="mn-focus sh-burger">
             <span />
             <span />
@@ -108,7 +110,7 @@ export default function JobsHeader() {
             <Link href={ROUTES.jobs} className="jh-menu__item mn-focus" onClick={toTop}>{t.home}</Link>
             <Link href={ROUTES.jobs + "#vagas"} className="jh-menu__item mn-focus" onClick={toSection("vagas")}>{t.jobsLink}</Link>
             <Link href={ROUTES.jobs + "#etica"} className="jh-menu__item mn-focus" onClick={toSection("etica")}>{t.ethics}</Link>
-            <Link href={ROUTES.jobsColaborador} className="jh-menu__item mn-focus" onClick={close}>{t.access}</Link>
+            <a href={sistema} className="jh-menu__item mn-focus" onClick={close}>{t.access}</a>
           </nav>
           <Link href="/" className="jh-menu__site mn-focus" onClick={close}>{t.siteLink}</Link>
         </div>
