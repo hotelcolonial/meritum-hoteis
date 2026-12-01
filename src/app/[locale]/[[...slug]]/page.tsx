@@ -13,9 +13,9 @@ type Props = { params: Promise<{ locale: string; slug?: string[] }> };
 const NOT_FOUND_SLUG = "404";
 const isNotFound = (slug?: string[]) => slug?.length === 1 && slug[0] === NOT_FOUND_SLUG;
 
-// As 11 páginas e a 404 são geradas no build para cada idioma
+// Todas as páginas (inclusive as de dois níveis, como jobs/colaborador) e a 404 são geradas no build para cada idioma
 export function generateStaticParams() {
-  return [...SLUGS, NOT_FOUND_SLUG].map((s) => ({ slug: s ? [s] : [] }));
+  return [...SLUGS, NOT_FOUND_SLUG].map((s) => ({ slug: s ? s.split("/") : [] }));
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {

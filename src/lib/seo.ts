@@ -18,8 +18,15 @@ export const PAGES = {
   bora: { path: ROUTES.bora, image: "/og/bora.jpg" },
   reserva: { path: ROUTES.reserva, image: "/og/reserva.jpg" },
   hospede: { path: ROUTES.hospede, image: "/og/hospede.jpg" },
+  // TODO: imagem própria de Carreiras em /og quando houver foto da equipe
+  jobs: { path: ROUTES.jobs, image: "/og/meritum.jpg" },
+  jobsColaborador: { path: ROUTES.jobsColaborador, image: "/og/meritum.jpg" },
+  jobsDenuncia: { path: ROUTES.jobsDenuncia, image: "/og/meritum.jpg" },
 } as const;
 export type SeoKey = keyof typeof PAGES;
+
+/** Páginas "em breve": no ar, mas com noindex e fora do sitemap até ficarem prontas. */
+export const HIDDEN_PAGES: readonly SeoKey[] = ["jobsColaborador", "jobsDenuncia"];
 
 /** Títulos e descrições por página. Texto só com dados que já estão no site. */
 const PT: Record<SeoKey, PageText> = {
@@ -77,6 +84,21 @@ const PT: Record<SeoKey, PageText> = {
     title: "Área do hóspede | Méritum Hotéis",
     description: "Atalhos para hóspedes das propriedades Méritum: sua reserva, o programa Bora de Novo e os contatos de cada propriedade.",
     imageAlt: "Hotel Colonial Iguaçu",
+  },
+  jobs: {
+    title: "Carreiras | Méritum Hotéis",
+    description: "Faça parte de um time que valoriza as pessoas, a hospitalidade e o crescimento profissional. Veja as vagas abertas na Méritum Hotéis e conheça o Canal de Ética.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsColaborador: {
+    title: "Acesso do colaborador | Méritum Hotéis",
+    description: "Área do colaborador do Canal de Ética e Segurança Psicossocial da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsDenuncia: {
+    title: "Denúncia sigilosa | Méritum Hotéis",
+    description: "Registro de manifestações sigilosas do Canal de Ética e Segurança Psicossocial da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
   },
 };
 
@@ -136,6 +158,21 @@ const ES: Record<SeoKey, PageText> = {
     description: "Accesos rápidos para huéspedes de las propiedades Méritum: tu reserva, el programa Bora de Novo y los contactos de cada propiedad.",
     imageAlt: "Hotel Colonial Iguaçu",
   },
+  jobs: {
+    title: "Carreras | Méritum Hotéis",
+    description: "Forma parte de un equipo que valora a las personas, la hospitalidad y el crecimiento profesional. Mira las vacantes abiertas en Méritum Hotéis y conoce el Canal de Ética.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
+  jobsColaborador: {
+    title: "Acceso del colaborador | Méritum Hotéis",
+    description: "Área del colaborador del Canal de Ética y Seguridad Psicosocial de Méritum Hotéis.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
+  jobsDenuncia: {
+    title: "Denuncia confidencial | Méritum Hotéis",
+    description: "Registro de manifestaciones confidenciales del Canal de Ética y Seguridad Psicosocial de Méritum Hotéis.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
 };
 
 const EN: Record<SeoKey, PageText> = {
@@ -194,6 +231,21 @@ const EN: Record<SeoKey, PageText> = {
     description: "Shortcuts for guests of Méritum properties: your reservation, the Bora de Novo program and the contacts for each property.",
     imageAlt: "Hotel Colonial Iguaçu",
   },
+  jobs: {
+    title: "Careers | Méritum Hotéis",
+    description: "Join a team that values people, hospitality and professional growth. See the open positions at Méritum Hotéis and learn about our Ethics Channel.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsColaborador: {
+    title: "Employee access | Méritum Hotéis",
+    description: "Employee area of the Méritum Hotéis Ethics and Psychosocial Safety Channel.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsDenuncia: {
+    title: "Confidential report | Méritum Hotéis",
+    description: "Confidential reports for the Méritum Hotéis Ethics and Psychosocial Safety Channel.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
 };
 
 const TEXT: Record<Locale, Record<SeoKey, PageText>> = { pt: PT, es: ES, en: EN };
@@ -242,11 +294,12 @@ export function pageMetadata(key: SeoKey, locale: Locale): Metadata {
   // Idioma ainda não publicado: no ar, mas fora do Google e sem apontar para as outras versões
   const languages = published ? languageAlternates(p.path) : undefined;
   const others = LOCALES_PUBLISHED.filter((l) => l !== locale);
+  const hidden = !published || HIDDEN_PAGES.includes(key);
   return {
     title: { absolute: p.title },
     description: p.description,
     alternates: { canonical: url, ...(languages ? { languages } : {}) },
-    ...(published ? {} : { robots: { index: false, follow: !NOINDEX } }),
+    ...(hidden ? { robots: { index: false, follow: !NOINDEX } } : {}),
     openGraph: {
       type: "website",
       locale: OG_LOCALE[locale],

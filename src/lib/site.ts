@@ -5,7 +5,7 @@ export const NOINDEX = process.env.NEXT_PUBLIC_NOINDEX === "true";
 
 export type PageKey =
   | "home" | "meritum" | "gestao" | "contato" | "colonial" | "pousada" | "villa" | "autopark"
-  | "bora" | "reserva" | "hospede" | "404";
+  | "bora" | "reserva" | "hospede" | "jobs" | "404";
 
 export const ROUTES = {
   home: "/",
@@ -19,6 +19,9 @@ export const ROUTES = {
   bora: "/bora-de-novo",
   reserva: "/minha-reserva",
   hospede: "/area-do-hospede",
+  jobs: "/jobs",
+  jobsColaborador: "/jobs/colaborador",
+  jobsDenuncia: "/jobs/denuncia",
 } as const;
 
 export const HOTELS = [

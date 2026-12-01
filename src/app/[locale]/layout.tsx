@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import localFont from "next/font/local";
+import { Jost } from "next/font/google";
 import Script from "next/script";
 import "../globals.css";
 import "../site.css";
@@ -29,16 +30,13 @@ const serif = localFont({
     { path: "../fonts/newsreader-latin-600-italic.woff2", weight: "600", style: "italic" },
   ],
 });
-const sans = localFont({
+// Jost pelo Google Fonts (variável): um arquivo cobre todos os pesos (o site usa de 300 a 700). O next/font baixa no build
+// e serve pelo próprio site (sem requisição ao Google no navegador). 700: títulos de Carreiras.
+const sans = Jost({
   variable: "--f-sans",
   display: "swap",
-  src: [
-    { path: "../fonts/jost-latin-300-normal.woff2", weight: "300", style: "normal" },
-    { path: "../fonts/jost-latin-400-normal.woff2", weight: "400", style: "normal" },
-    { path: "../fonts/jost-latin-400-italic.woff2", weight: "400", style: "italic" },
-    { path: "../fonts/jost-latin-500-normal.woff2", weight: "500", style: "normal" },
-    { path: "../fonts/jost-latin-600-normal.woff2", weight: "600", style: "normal" },
-  ],
+  subsets: ["latin"],
+  style: ["normal", "italic"],
 });
 
 type Props = { children: React.ReactNode; params: Promise<{ locale: string }> };
