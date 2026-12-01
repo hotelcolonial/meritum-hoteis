@@ -289,17 +289,27 @@ export default function Behaviors() {
     // Âncora na chegada: desconta o cabeçalho
     const id = decodeURIComponent(location.hash.slice(1));
     const t = id ? setTimeout(() => { const el = document.getElementById(id); if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - 120 }); }, 120) : undefined;
-    // Links para âncoras da própria página: rolagem suave com desconto do cabeçalho
+    // Links para âncoras da própria página: rolagem suave com desconto do cabeçalho.
+    // Só intercepta quando o destino existe; senão o navegador segue o link normalmente (e dispara hashchange).
+    // As telas do sistema de Carreiras ficam de fora: lá o #hash escolhe a seção (painel interno, área do
+    // colaborador) e não é uma âncora de rolagem.
     const click = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
-      if (!a || a.closest(".ph-subnav")) return;
+      if (!a || a.closest(".ph-subnav, .js-app, .js-shell, .js-sidebar, [data-no-smooth]")) return;
+      if ((a.target && a.target !== "_self") || a.hasAttribute("download")) return;
       const url = new URL(a.href, location.href);
-      if (url.origin !== location.origin || url.pathname !== location.pathname) return;
-      e.preventDefault();
-      if (!url.hash) { window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" }); return; }
+      if (url.origin !== location.origin || url.pathname !== location.pathname || url.search !== location.search) return;
+      if (!url.hash || url.hash === "#") {
+        e.preventDefault();
+        window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+        return;
+      }
       const el = document.getElementById(decodeURIComponent(url.hash.slice(1)));
-      if (el) { scrollToEl(el, 120); history.replaceState(null, "", url.hash); }
+      if (!el) return;
+      e.preventDefault();
+      scrollToEl(el, 120);
+      history.replaceState(null, "", url.hash);
     };
     document.addEventListener("click", click);
     return () => { c1(); c2(); c3(); c4(); clearTimeout(t); document.removeEventListener("click", click); };
