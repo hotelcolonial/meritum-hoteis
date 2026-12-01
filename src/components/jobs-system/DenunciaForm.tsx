@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "../LocaleLink";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
 import { Campo, CampoSelect, CampoTexto, Erro, TopBar, baixarArquivo, copiar, dataBr, useIr } from "./shared";
-import { CATEGORIAS, DESTINOS, getRepo, type Categoria, type Destino, type Setor, type Unidade } from "@/lib/jobs";
+import { CATEGORIAS, DESTINOS, getRepo, jobsModoDemo, type Categoria, type Destino, type Setor, type Unidade } from "@/lib/jobs";
 import { DESCRICAO_MAX, DESCRICAO_MIN } from "@/lib/jobs/denuncia-regras";
 import { apagarRascunho, retomarRascunho, salvarRascunho } from "@/lib/jobs/rascunho";
 import { localePath } from "@/i18n/config";
@@ -139,6 +139,11 @@ export default function DenunciaForm() {
     <>
       <TopBar titulo="Canal de Ética" direita={<Link href={ROUTES.jobsAcompanhar} className="js-barlink"><span className="js-hide-mob">Acompanhar manifestação</span><span className="js-show-mob">Acompanhar</span></Link>} />
       <main className="js-page js-page--narrow">
+        {jobsModoDemo && (
+          <p className="js-demo-warning" role="note">
+            Esta é uma versão de demonstração. Não registre denúncias reais aqui: os dados não são enviados a ninguém.
+          </p>
+        )}
         {etapa <= 5 && (
           <div className="js-pagehead">
             <div>

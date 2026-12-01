@@ -60,7 +60,6 @@ export default function Footer({ locale }: { locale: Locale }) {
               <Link href="/#portfolio" className="mn-ftnav__link mn-focus">{d.nav.hotels}</Link>
               <Link href={ROUTES.gestao} className="mn-ftnav__link mn-focus">{d.nav.gestao}</Link>
               <Link href={ROUTES.bora} className="mn-ftnav__link mn-focus">{d.footer.bora}</Link>
-              <Link href={ROUTES.jobs} className="mn-ftnav__link mn-focus">{d.nav.careers}</Link>
               <Link href={ROUTES.contato} className="mn-ftnav__link mn-focus">{d.nav.contato}</Link>
             </nav>
             <Link href={ROUTES.contato + "#proprietarios"} className="mn-ftcta mn-focus">

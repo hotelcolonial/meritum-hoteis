@@ -622,6 +622,8 @@ textarea.js-input { height: auto; min-height: 96px; padding: 10px 12px; line-hei
 .js-info .jb-icon { flex-shrink: 0; margin-top: 1px; color: #6B7280; }
 .js-info--strong { border-color: #FDE68A; background: #FFFBEB; color: #78350F; }
 .js-info--strong .jb-icon { color: #B45309; }
+/* Aviso do modo demo no formulário de denúncia */
+.js-demo-warning { margin: 0 0 24px; padding: 12px 16px; border: 1px solid #FCD34D; border-radius: 8px; background: #FEF3C7; font-size: 14px; line-height: 1.5; color: #92400E; }
 .js-loading { padding: 32px 0; font-size: 14px; color: #6B7280; }
 
 /* Logins */

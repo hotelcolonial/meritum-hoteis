@@ -198,7 +198,6 @@ export default function SiteHeader({ page, children }: { page: PageKey; children
             )}
           </div>
           <Link href={ROUTES.gestao} className={"mn-link mn-focus" + active("gestao")} style={navLink}>{d.gestao}</Link>
-          <Link href={ROUTES.jobs} className={"mn-link mn-focus" + active("jobs")} style={navLink}>{d.careers}</Link>
           <Link href={ROUTES.contato} className={"mn-link mn-focus" + active("contato")} style={navLink}>{d.contato}</Link>
           {/* Gestão e A Méritum não têm a barra superior: o seletor de idioma fica no fim do menu (gap de 32px da nav) */}
           {!showUtil && <Langs />}
@@ -234,7 +233,6 @@ export default function SiteHeader({ page, children }: { page: PageKey; children
               )}
             </div>
             <Link href={ROUTES.gestao} className="mn-focus sh-menu__item" onClick={closeAll}>{d.gestao}</Link>
-            <Link href={ROUTES.jobs} className="mn-focus sh-menu__item" onClick={closeAll}>{d.careers}</Link>
             <Link href={ROUTES.contato} className="mn-focus sh-menu__item" onClick={closeAll}>{d.contato}</Link>
           </nav>
           <div className="mn-menu__util">

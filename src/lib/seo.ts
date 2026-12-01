@@ -29,8 +29,11 @@ export const PAGES = {
 } as const;
 export type SeoKey = keyof typeof PAGES;
 
-/** Páginas do sistema de Carreiras (e as "em breve"): no ar, mas sempre com noindex e fora do sitemap. */
-export const HIDDEN_PAGES: readonly SeoKey[] = ["jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel"];
+/**
+ * Carreiras inteira (landing /jobs e o sistema), por enquanto escondida: no ar, sem link no menu nem no rodapé,
+ * fora do sitemap e com noindex, nofollow (o proxy também envia X-Robots-Tag: noindex, nofollow).
+ */
+export const HIDDEN_PAGES: readonly SeoKey[] = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel"];
 
 /** Títulos e descrições por página. Texto só com dados que já estão no site. */
 const PT: Record<SeoKey, PageText> = {
@@ -356,14 +359,16 @@ export function pageMetadata(key: SeoKey, locale: Locale): Metadata {
   const url = localePath(locale, p.path);
   const published = isPublished(locale);
   // Idioma ainda não publicado: no ar, mas fora do Google e sem apontar para as outras versões
-  const languages = published ? languageAlternates(p.path) : undefined;
+  const escondida = HIDDEN_PAGES.includes(key);
+  const languages = published && !escondida ? languageAlternates(p.path) : undefined;
   const others = LOCALES_PUBLISHED.filter((l) => l !== locale);
-  const hidden = !published || HIDDEN_PAGES.includes(key);
+  // Escondida (Carreiras): noindex, nofollow. Idioma ainda não publicado: noindex, mas segue os links.
+  const robots = escondida ? { index: false, follow: false } : !published ? { index: false, follow: !NOINDEX } : null;
   return {
     title: { absolute: p.title },
     description: p.description,
     alternates: { canonical: url, ...(languages ? { languages } : {}) },
-    ...(hidden ? { robots: { index: false, follow: !NOINDEX } } : {}),
+    ...(robots ? { robots } : {}),
     openGraph: {
       type: "website",
       locale: OG_LOCALE[locale],

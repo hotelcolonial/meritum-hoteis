@@ -3,6 +3,9 @@ import { ROUTES } from "@/lib/site";
 
 const KNOWN = new Set<string>(Object.values(ROUTES));
 
+/** Carreiras (/jobs e /jobs/*, em qualquer idioma): por enquanto fora dos buscadores */
+const isJobs = (path: string) => path === "/jobs" || path.startsWith("/jobs/");
+
 /**
  * Idiomas por URL. O português continua na raiz (/, /gestao...) e é servido, por dentro, pelas páginas de /pt.
  * /es e /en passam direto. /pt/... digitado à mão volta para a raiz, para não existirem duas URLs da mesma página.
@@ -19,13 +22,19 @@ export function proxy(req: NextRequest) {
   const locale = m ? m[1] : "pt";
   const rest = m ? m[2] || "/" : pathname;
   const url = req.nextUrl.clone();
+  let res: NextResponse;
   if (!KNOWN.has(rest.length > 1 ? rest.replace(/\/$/, "") : rest)) {
     url.pathname = `/${locale}/404`;
-    return NextResponse.rewrite(url, { status: 404 });
+    res = NextResponse.rewrite(url, { status: 404 });
+  } else if (m) {
+    res = NextResponse.next();
+  } else {
+    url.pathname = "/pt" + (pathname === "/" ? "" : pathname);
+    res = NextResponse.rewrite(url);
   }
-  if (m) return NextResponse.next();
-  url.pathname = "/pt" + (pathname === "/" ? "" : pathname);
-  return NextResponse.rewrite(url);
+  // Reforço do <meta name="robots" content="noindex, nofollow"> das páginas de Carreiras
+  if (isJobs(rest)) res.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return res;
 }
 
 // Arquivos (com ponto no nome), API, assets e internos do Next não passam pelo proxy
