@@ -407,10 +407,15 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 /* Hero: 440px, texto à esquerda, foto da metade direita até a borda da tela, onda dourada na base */
 .jb-hero { position: relative; height: 440px; background: #052744; overflow: hidden; }
 .jb-hero__photo { position: absolute; top: 0; right: 0; bottom: 0; width: 50%; }
-.jb-hero__photo img { width: 100%; height: 100%; object-fit: cover; }
-.jb-hero__photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 30%); pointer-events: none; }
-.jb-hero__photo--placeholder { background: #093B6B; }
-.jb-hero__mark { position: absolute; top: 50%; left: 50%; width: 120px; height: 120px; transform: translate(-50%, -60%); background: #FFFFFF; opacity: 0.12; -webkit-mask: url(/brand/meritum-simbolo-branco.svg) center / contain no-repeat; mask: url(/brand/meritum-simbolo-branco.svg) center / contain no-repeat; }
+/* Foto da equipe do restaurante: 60% 40% deixa as 5 pessoas inteiras e centralizadas; degradê curto (20%) para não apagar a pessoa da ponta esquerda */
+.jb-hero__photo { background: #093B6B; }
+.jb-hero__img { object-fit: cover; object-position: 60% 40%; }
+.jb-hero__photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 20%); pointer-events: none; }
+/* Tablet (768 a 1023px): a coluna da foto fica estreita; enquadramento e degradê ajustados para as 5 pessoas continuarem inteiras */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .jb-hero__img { object-position: 56% 40%; }
+  .jb-hero__photo::after { background: linear-gradient(90deg, #052744 0%, rgba(5,39,68,0) 8%); }
+}
 .jb-hero__grid { position: relative; z-index: 1; height: 100%; display: grid; grid-template-columns: 1fr 1fr; }
 .jb-hero__text { align-self: center; padding: 0 32px 56px 0; }
 .jb-hero__title { margin: 0; font-family: var(--font-sans); font-weight: 700; font-size: clamp(40px, 5vw, 60px); line-height: 1.05; letter-spacing: -0.01em; color: #FFFFFF; }
@@ -435,7 +440,7 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
 .jb-ethics__top { display: grid; grid-template-columns: 48fr 52fr; gap: 40px; align-items: center; }
 .jb-ethics__head { display: flex; align-items: center; gap: 16px; }
 .jb-ethics__rule { align-self: stretch; width: 1px; background: var(--gold); flex-shrink: 0; }
-.jb-ethics__title { margin: 0; font-family: var(--font-sans); font-weight: 700; font-size: 32px; line-height: 1.2; color: #FFFFFF; }
+.jb-ethics__title { margin: 0; font-family: var(--font-sans); font-weight: 700; font-size: 31px; line-height: 1.2; color: #FFFFFF; }
 .jb-ethics__title span { display: block; }
 .jb-ethics__text { margin: 24px 0 0; max-width: 480px; font-family: var(--font-sans); font-size: 15px; line-height: 1.6; color: rgba(255,255,255,0.85); }
 .jb-ethics__cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
@@ -514,8 +519,9 @@ html .jb :is(h1, h2, h3)[class*="jb-"] { font-weight: 700 !important; }
   .jb-hero { height: auto; display: flex; flex-direction: column; }
   .jb-hero__grid { order: 1; display: block; }
   .jb-hero__text { padding: 40px 0 36px; }
-  .jb-hero__photo { order: 2; position: relative; width: 100%; height: 240px; }
-  .jb-hero__photo::after { background: linear-gradient(180deg, #052744 0%, rgba(5,39,68,0) 30%); }
+  .jb-hero__photo { order: 2; position: relative; width: 100%; height: 260px; }
+  .jb-hero__img { object-position: center 35%; }
+  .jb-hero__photo::after { background: linear-gradient(180deg, #052744 0, rgba(5,39,68,0) 40px); }
   .jb-wave { height: 40px; }
   .jb-quick { padding: 32px 0; }
   .jb-quick__list { grid-template-columns: 1fr; gap: 24px; }

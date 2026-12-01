@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "./LocaleLink";
 import JobsHeader from "./JobsHeader";
 import { JOBS_ICONS, JobsIcon } from "./JobsIcons";
@@ -25,9 +26,16 @@ function Hero({ locale }: { locale: Locale }) {
   const t = getDict(locale).jobs;
   return (
     <section className="jb-hero">
-      {/* TODO: foto real da equipe. Não há foto de equipe em public/; trocar este bloco por next/image (fill, object-fit cover) com alt={t.heroPhotoAlt}. O degradê (::after) continua por cima. */}
-      <div className="jb-hero__photo jb-hero__photo--placeholder" aria-hidden="true">
-        <span className="jb-hero__mark" />
+      {/* Desktop: metade direita até a borda da tela. Celular: abaixo dos botões, largura total. O degradê (::after) funde com o fundo. */}
+      <div className="jb-hero__photo">
+        <Image
+          src="/jobs/equipe-restaurante.jpg"
+          alt={t.heroPhotoAlt}
+          fill
+          preload
+          sizes="(max-width: 767px) 100vw, 50vw"
+          className="jb-hero__img"
+        />
       </div>
       <div className="jb-wrap jb-hero__grid">
         <div className="jb-hero__text">

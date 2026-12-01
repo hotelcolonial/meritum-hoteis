@@ -52,7 +52,7 @@ const es: Dict = {
     heroText: "Forma parte de un equipo que valora a las personas, la hospitalidad y el desarrollo profesional.",
     heroJobs: "Ver vacantes abiertas",
     heroAbout: "Conoce Méritum",
-    heroPhotoAlt: "Equipo de Méritum Hotéis",
+    heroPhotoAlt: "Equipo del restaurante de Méritum Hotéis",
     quickLabel: "Accesos rápidos",
     quick: [
       { title: "Vacantes", text: "Oportunidades en nuestras unidades." },
