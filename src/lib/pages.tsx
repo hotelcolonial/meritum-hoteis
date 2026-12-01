@@ -2,7 +2,12 @@ import type { ReactNode } from "react";
 import HomeHero from "@/components/HomeHero";
 import SiteHeader from "@/components/SiteHeader";
 import JsonLd from "@/components/JsonLd";
-import JobsPage, { JobsSoon } from "@/components/Jobs";
+import JobsPage, { JobsSoon, JobsSystemPage } from "@/components/Jobs";
+import AdminLogin from "@/components/jobs-system/AdminLogin";
+import AdminPainel from "@/components/jobs-system/AdminPainel";
+import ColaboradorLogin from "@/components/jobs-system/ColaboradorLogin";
+import ColaboradorPainel from "@/components/jobs-system/ColaboradorPainel";
+import { jobsModoDemo, jobsSistemaAtivo } from "@/lib/jobs";
 import { CONTENT, type SiteContent } from "@/content";
 import type { Locale } from "@/i18n/config";
 import { getDict, type Dict } from "@/i18n/dictionaries";
@@ -17,7 +22,7 @@ type Def = {
 };
 
 /** Páginas de Carreiras: textos nos dicionários (d.jobs), componentes em components/Jobs.tsx */
-const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia"] as const;
+const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsPainel", "jobsAdmin", "jobsAdminPainel"] as const;
 type JobsKey = (typeof JOBS_KEYS)[number];
 const isJobs = (k: SeoKey): k is JobsKey => (JOBS_KEYS as readonly SeoKey[]).includes(k);
 
@@ -35,9 +40,13 @@ const DEFS: Record<string, Def> = {
   "minha-reserva": { seo: "reserva", crumb: (d) => d.crumbs.reserva },
   "area-do-hospede": { seo: "hospede", crumb: (d) => d.crumbs.hospede },
   jobs: { seo: "jobs", crumb: (d) => d.crumbs.jobs },
-  // Fase 1: "em breve" (noindex, fora do sitemap)
+  // Páginas do sistema: sempre noindex e fora do sitemap (HIDDEN_PAGES em seo.ts)
   "jobs/colaborador": { seo: "jobsColaborador" },
   "jobs/denuncia": { seo: "jobsDenuncia" },
+  // Sistema de Carreiras: ligado só com NEXT_PUBLIC_JOBS_BACKEND (modo demo agora); desligado, mostra "em breve"
+  "jobs/colaborador/painel": { seo: "jobsPainel" },
+  "jobs/admin": { seo: "jobsAdmin" },
+  "jobs/admin/painel": { seo: "jobsAdminPainel" },
 };
 
 export const SLUGS = Object.keys(DEFS);
@@ -71,7 +80,7 @@ export function renderPage(def: Def, locale: Locale): ReactNode {
     return (
       <>
         <JsonLd data={ld} />
-        {def.seo === "jobs" ? <JobsPage locale={locale} /> : <JobsSoon locale={locale} kind={def.seo === "jobsColaborador" ? "employee" : "report"} />}
+        {renderJobs(def.seo, locale)}
       </>
     );
   }
@@ -86,4 +95,19 @@ export function renderPage(def: Def, locale: Locale): ReactNode {
       <Content />
     </>
   );
+}
+
+/** Landing, páginas do sistema (com ele ligado) ou "em breve" */
+function renderJobs(key: JobsKey, locale: Locale): ReactNode {
+  if (key === "jobs") return <JobsPage locale={locale} />;
+  // Formulário de denúncia: próxima etapa
+  if (key === "jobsDenuncia") return <JobsSoon locale={locale} kind="report" />;
+  if (!jobsSistemaAtivo) return <JobsSoon locale={locale} kind={key === "jobsColaborador" || key === "jobsPainel" ? "employee" : "admin"} />;
+  const tela = {
+    jobsColaborador: <ColaboradorLogin />,
+    jobsPainel: <ColaboradorPainel />,
+    jobsAdmin: <AdminLogin />,
+    jobsAdminPainel: <AdminPainel />,
+  }[key];
+  return <JobsSystemPage demo={jobsModoDemo}>{tela}</JobsSystemPage>;
 }

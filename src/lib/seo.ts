@@ -22,11 +22,14 @@ export const PAGES = {
   jobs: { path: ROUTES.jobs, image: "/og/meritum.jpg" },
   jobsColaborador: { path: ROUTES.jobsColaborador, image: "/og/meritum.jpg" },
   jobsDenuncia: { path: ROUTES.jobsDenuncia, image: "/og/meritum.jpg" },
+  jobsPainel: { path: ROUTES.jobsPainel, image: "/og/meritum.jpg" },
+  jobsAdmin: { path: ROUTES.jobsAdmin, image: "/og/meritum.jpg" },
+  jobsAdminPainel: { path: ROUTES.jobsAdminPainel, image: "/og/meritum.jpg" },
 } as const;
 export type SeoKey = keyof typeof PAGES;
 
-/** Páginas "em breve": no ar, mas com noindex e fora do sitemap até ficarem prontas. */
-export const HIDDEN_PAGES: readonly SeoKey[] = ["jobsColaborador", "jobsDenuncia"];
+/** Páginas do sistema de Carreiras (e as "em breve"): no ar, mas sempre com noindex e fora do sitemap. */
+export const HIDDEN_PAGES: readonly SeoKey[] = ["jobsColaborador", "jobsDenuncia", "jobsPainel", "jobsAdmin", "jobsAdminPainel"];
 
 /** Títulos e descrições por página. Texto só com dados que já estão no site. */
 const PT: Record<SeoKey, PageText> = {
@@ -98,6 +101,21 @@ const PT: Record<SeoKey, PageText> = {
   jobsDenuncia: {
     title: "Denúncia sigilosa | Méritum Hotéis",
     description: "Registro de manifestações sigilosas do Canal de Ética e Segurança Psicossocial da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsPainel: {
+    title: "Painel do colaborador | Méritum Hotéis",
+    description: "Área do colaborador do Canal de Ética e Segurança Psicossocial da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsAdmin: {
+    title: "Acesso interno | Méritum Hotéis",
+    description: "Acesso do RH e da Diretoria ao painel de Carreiras da Méritum Hotéis.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsAdminPainel: {
+    title: "Painel interno | Méritum Hotéis",
+    description: "Painel do RH e da Diretoria da Méritum Hotéis.",
     imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
   },
 };
@@ -173,6 +191,21 @@ const ES: Record<SeoKey, PageText> = {
     description: "Registro de manifestaciones confidenciales del Canal de Ética y Seguridad Psicosocial de Méritum Hotéis.",
     imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
   },
+  jobsPainel: {
+    title: "Panel del colaborador | Méritum Hotéis",
+    description: "Área del colaborador del Canal de Ética y Seguridad Psicosocial de Méritum Hotéis.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
+  jobsAdmin: {
+    title: "Acceso interno | Méritum Hotéis",
+    description: "Acceso de RR. HH. y de la Dirección al panel de Carreras de Méritum Hotéis.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
+  jobsAdminPainel: {
+    title: "Panel interno | Méritum Hotéis",
+    description: "Panel de RR. HH. y de la Dirección de Méritum Hotéis.",
+    imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
+  },
 };
 
 const EN: Record<SeoKey, PageText> = {
@@ -244,6 +277,21 @@ const EN: Record<SeoKey, PageText> = {
   jobsDenuncia: {
     title: "Confidential report | Méritum Hotéis",
     description: "Confidential reports for the Méritum Hotéis Ethics and Psychosocial Safety Channel.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsPainel: {
+    title: "Employee dashboard | Méritum Hotéis",
+    description: "Employee area of the Méritum Hotéis Ethics and Psychosocial Safety Channel.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsAdmin: {
+    title: "Staff sign in | Méritum Hotéis",
+    description: "HR and Board access to the Méritum Hotéis Careers dashboard.",
+    imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsAdminPainel: {
+    title: "Internal dashboard | Méritum Hotéis",
+    description: "HR and Board dashboard of Méritum Hotéis.",
     imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
   },
 };

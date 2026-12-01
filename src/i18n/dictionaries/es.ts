@@ -87,6 +87,8 @@ const es: Dict = {
     soonBadge: "Próximamente",
     soonEmployeeText: "Esta área se está preparando. Pronto podrás ingresar aquí con tu CPF y contraseña.",
     soonReportText: "El registro de manifestaciones se está preparando. Pronto podrás registrar la tuya aquí, de forma identificada o anónima.",
+    soonAdminTitle: "Panel interno",
+    soonAdminText: "El panel de RR. HH. y de la Dirección se está preparando.",
     soonBack: "Volver a Carreras",
     soonHome: "Ir al sitio de Méritum",
   },

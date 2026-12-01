@@ -86,6 +86,8 @@ const pt = {
     soonBadge: "Em breve",
     soonEmployeeText: "Esta área está sendo preparada. Em breve você poderá entrar com seu CPF e senha por aqui.",
     soonReportText: "O registro de manifestações está sendo preparado. Em breve você poderá registrar a sua por aqui, de forma identificada ou anônima.",
+    soonAdminTitle: "Painel interno",
+    soonAdminText: "O painel do RH e da Diretoria está sendo preparado.",
     soonBack: "Voltar para Carreiras",
     soonHome: "Ir para o site da Méritum",
   },

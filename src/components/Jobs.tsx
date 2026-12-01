@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "./LocaleLink";
 import JobsHeader from "./JobsHeader";
@@ -287,9 +288,11 @@ function JoinTeam({ locale }: { locale: Locale }) {
   );
 }
 
-/** /jobs/colaborador e /jobs/denuncia: página "em breve" (layout .soon do site) com o cabeçalho de Carreiras. */
-export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | "report" }) {
+/** Páginas do sistema com ele desligado (sem NEXT_PUBLIC_JOBS_BACKEND): "em breve" (layout .soon do site) com o cabeçalho de Carreiras. */
+export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | "report" | "admin" }) {
   const t = getDict(locale).jobs;
+  const title = { employee: t.employeeTitle, report: t.reportTitle, admin: t.soonAdminTitle }[kind];
+  const text = { employee: t.soonEmployeeText, report: t.soonReportText, admin: t.soonAdminText }[kind];
   return (
     <div className="jb">
       <JobsHeader />
@@ -297,8 +300,8 @@ export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | 
       <section className="soon soon--center">
         <div className="soon__solo">
           <span className="soon__badge">{t.soonBadge}</span>
-          <h1 className="soon__title">{kind === "employee" ? t.employeeTitle : t.reportTitle}</h1>
-          <p className="soon__lead">{kind === "employee" ? t.soonEmployeeText : t.soonReportText}</p>
+          <h1 className="soon__title">{title}</h1>
+          <p className="soon__lead">{text}</p>
           <div className="soon__links">
             <Link className="soon__link mn-focus" href={ROUTES.jobs + "#etica"}>
               {t.soonBack} <span aria-hidden="true">→</span>
@@ -309,6 +312,23 @@ export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | 
           </div>
         </div>
       </section>
+    </div>
+  );
+}
+
+/**
+ * Páginas do sistema de Carreiras (colaborador e painel interno): faixa do modo demo, cabeçalho Jobs e a tela.
+ * As telas são componentes de cliente em components/jobs-system e só falam com o backend pelo JobsRepo.
+ */
+export function JobsSystemPage({ demo, children }: { demo: boolean; children: ReactNode }) {
+  return (
+    <div className="jb js">
+      {demo && (
+        <p className="js-demo" role="note">Demonstração: os dados são fictícios e ficam salvos só neste navegador.</p>
+      )}
+      <JobsHeader />
+      <span id="mn-conteudo" tabIndex={-1} />
+      <div className="js-main">{children}</div>
     </div>
   );
 }

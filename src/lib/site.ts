@@ -22,6 +22,9 @@ export const ROUTES = {
   jobs: "/jobs",
   jobsColaborador: "/jobs/colaborador",
   jobsDenuncia: "/jobs/denuncia",
+  jobsPainel: "/jobs/colaborador/painel",
+  jobsAdmin: "/jobs/admin",
+  jobsAdminPainel: "/jobs/admin/painel",
 } as const;
 
 /** Páginas de Carreiras: /jobs e qualquer /jobs/* (caminho já sem o prefixo de idioma, ver splitLocale) */

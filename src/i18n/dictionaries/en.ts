@@ -87,6 +87,8 @@ const en: Dict = {
     soonBadge: "Coming soon",
     soonEmployeeText: "This area is being prepared. Soon you will be able to sign in here with your CPF and password.",
     soonReportText: "Report submission is being prepared. Soon you will be able to submit yours here, with your name or anonymously.",
+    soonAdminTitle: "Internal dashboard",
+    soonAdminText: "The HR and Board dashboard is being prepared.",
     soonBack: "Back to Careers",
     soonHome: "Go to the Méritum website",
   },
