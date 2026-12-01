@@ -3,7 +3,8 @@
  * Vale para qualquer backend (demo no navegador agora, Supabase depois).
  *
  * ANONIMATO (regra do modelo, não da tela):
- * - Participacao só registra QUE a pessoa respondeu um ciclo; Resposta não tem colaboradorId e guarda só a data.
+ * - Participacao só registra QUE a pessoa respondeu um ciclo (com a data); Resposta e comentário não têm colaboradorId
+ *   nem data, só o ciclo: assim não dá para cruzar a data da participação com a data da resposta.
  * - Denuncia anônima não guarda nenhum dado de quem enviou; a identificada guarda colaboradorId só por escolha da pessoa.
  */
 
@@ -135,7 +136,7 @@ export type Ciclo = { id: ID; titulo: string; inicio: Data; fim: Data; unidadeId
 /** Só registra QUE a pessoa respondeu o ciclo (para não responder duas vezes). Nunca ligada às respostas. */
 export type Participacao = { cicloId: ID; colaboradorId: ID; data: Data };
 
-/** Resposta anônima (uma por pergunta): sem colaboradorId e só com a data. Pergunta: id em questionario.ts */
+/** Resposta anônima (uma por pergunta): sem colaboradorId e sem data, só o ciclo. Pergunta: id em questionario.ts */
 export type Resposta = {
   id: ID;
   cicloId: ID;
@@ -145,10 +146,9 @@ export type Resposta = {
   perguntaId: string;
   /** 1 a 5 */
   valor: number;
-  data: Data;
 };
 
-/** Comentário livre: separado das respostas, sem colaboradorId e sem data */
+/** Comentário livre: separado das respostas, sem colaboradorId e sem data, só o ciclo */
 export type ComentarioAvaliacao = { id: ID; cicloId: ID; liderId: ID | null; unidadeId: ID; setorId: ID; texto: string };
 
 export const STATUS_ACAO = { planejada: "Planejada", em_andamento: "Em andamento", concluida: "Concluída" } as const;

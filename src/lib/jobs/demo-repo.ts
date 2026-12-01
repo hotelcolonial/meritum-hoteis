@@ -27,7 +27,7 @@ import {
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "3";
+const VERSAO = "4";
 
 const K = {
   versao: P + "versao",
@@ -261,7 +261,7 @@ const respostasDo = (cicloId: ID) => ler<Resposta[]>(K.respostas, []).filter((r)
 /** Elegíveis: colaboradores ativos das unidades do ciclo */
 const elegiveis = (c: Ciclo) => colaboradores().filter((x) => x.ativo && c.unidadeIds.includes(x.unidadeId));
 
-/** Ciclo encerrado anterior (para comparação) */
+/** Ciclo encerrado anterior (para comparação): pelas datas do ciclo, nunca das respostas (que não têm data) */
 const cicloAnterior = (c: Ciclo) =>
   ciclos().filter((x) => x.status === "encerrado" && x.id !== c.id && x.fim < c.inicio).sort((a, b) => b.fim.localeCompare(a.fim))[0] ?? null;
 
@@ -616,8 +616,8 @@ export const demoRepo: JobsRepo = {
     const data = hoje();
     // 1) Participação: só QUE a pessoa respondeu
     gravar(K.participacoes, [...participacoes(), { cicloId, colaboradorId: c.id, data }]);
-    // 2) Respostas: sem colaboradorId, só líder, unidade, setor e a data
-    const base = { cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, data };
+    // 2) Respostas: sem colaboradorId e sem data (só o ciclo), com líder, unidade e setor para os recortes
+    const base = { cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId };
     gravar(K.respostas, [...ler<Resposta[]>(K.respostas, []), ...PERGUNTAS.map((p): Resposta => ({ ...base, id: novoId("rs"), perguntaId: p.id, valor: respostas[p.id] }))]);
     // 3) Comentário: lista separada, sem colaboradorId e sem data
     if (texto) gravar(K.comentarios, [...ler<ComentarioAvaliacao[]>(K.comentarios, []), { id: novoId("cm"), cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, texto }]);

@@ -271,8 +271,8 @@ export function seedAvaliacoes(agora = hoje()) {
     participacoes.push({ cicloId: ciclo.id, colaboradorId: c.id, data });
     for (const p of PERGUNTAS) {
       const meta = p.dimensaoId === "lideranca" && c.liderId && LIDERANCA_POR_LIDER[c.liderId] !== undefined ? LIDERANCA_POR_LIDER[c.liderId] : alvo[p.dimensaoId];
-      // A resposta não leva o colaboradorId: só líder, unidade, setor e a data
-      respostas.push({ id: `rs_${++n}`, cicloId: ciclo.id, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, perguntaId: p.id, valor: valorPara(meta, !!p.negativa, aleatorio), data });
+      // A resposta não leva colaboradorId nem data: só o ciclo, líder, unidade e setor
+      respostas.push({ id: `rs_${++n}`, cicloId: ciclo.id, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, perguntaId: p.id, valor: valorPara(meta, !!p.negativa, aleatorio) });
     }
   };
   COLABORADORES.forEach((c, i) => {

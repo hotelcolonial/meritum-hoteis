@@ -27,10 +27,17 @@ describe("avaliação do colaborador (regras no repositório)", () => {
     const minha = await demoRepo.minhaAvaliacao();
     expect(minha?.respondidaEm).toBeNull();
 
-    const primeira = await demoRepo.responderAvaliacao(minha!.ciclo.id, todasCom(4), "");
+    const primeira = await demoRepo.responderAvaliacao(minha!.ciclo.id, todasCom(4), "Comentário de teste");
     expect(primeira.ok).toBe(true);
+    // Respostas e comentários: sem colaboradorId e sem data (só a participação tem data)
     const respostas = JSON.parse(localStorage.getItem("mn_jobs_demo_respostas")!) as Record<string, unknown>[];
-    expect(respostas.every((r) => !("colaboradorId" in r))).toBe(true);
+    expect(respostas.length).toBeGreaterThan(0);
+    expect(respostas.every((r) => !("colaboradorId" in r) && !("data" in r))).toBe(true);
+    const participacoes = JSON.parse(localStorage.getItem("mn_jobs_demo_participacoes")!) as { colaboradorId: string; data: string }[];
+    expect(participacoes.find((p) => p.colaboradorId === "cb_01")?.data).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+
+    const comentarios = JSON.parse(localStorage.getItem("mn_jobs_demo_comentarios")!) as Record<string, unknown>[];
+    expect(comentarios.every((c) => !("colaboradorId" in c) && !("data" in c))).toBe(true);
 
     const segunda = await demoRepo.responderAvaliacao(minha!.ciclo.id, todasCom(4), "");
     expect(segunda).toEqual({ ok: false, erro: "Você já respondeu esta avaliação." });
