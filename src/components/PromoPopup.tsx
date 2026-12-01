@@ -14,6 +14,24 @@ const BUSY = ".sh-menu, .bk-sheet, .bk-mobwrap.is-open, input:focus, textarea:fo
 /** Marca de troca de idioma (sessionStorage): só os links PT | EN | ES têm hreflang */
 const LANG_KEY = "mn_popup_bora_lang";
 const LANG_LINK = "a[hreflang]";
+/** Horário (ms) em que o pop-up apareceu pela última vez (localStorage): não reabre por 30 minutos, mesmo recarregando */
+const SEEN_KEY = "mn_popup_bora_seen";
+const SEEN_MS = 30 * 60 * 1000;
+
+function seenRecently(): boolean {
+  try {
+    const t = Number(localStorage.getItem(SEEN_KEY));
+    return t > 0 && Date.now() - t < SEEN_MS;
+  } catch {
+    return false;
+  }
+}
+
+function markSeen() {
+  try {
+    localStorage.setItem(SEEN_KEY, String(Date.now()));
+  } catch {}
+}
 
 /** Lê e apaga a marca: a página foi aberta pela troca de idioma depois de o pop-up já ter aparecido */
 function takeLangMark(): boolean {
@@ -30,7 +48,8 @@ function takeLangMark(): boolean {
  * Pop-up do Bora de Novo: abre 6s depois de cada carregamento ou recarga da página (menos na própria
  * página do programa). Uma vez por visita: como o layout continua montado na navegação entre páginas,
  * não reabre sem recarregar. A troca de idioma recarrega a página, então deixa uma marca no
- * sessionStorage para não reabrir; nova visita, nova aba ou recarga continuam mostrando.
+ * sessionStorage para não reabrir. Depois de aparecer, não reabre por 30 minutos (localStorage), nem
+ * recarregando ou em nova aba; passado esse tempo, volta a aparecer na próxima recarga ou visita.
  * A arte já traz o texto e o botão; a imagem inteira é o link.
  * Estilos em site.css (.mn-popup).
  */
@@ -55,6 +74,8 @@ export default function PromoPopup() {
   // Veio da troca de idioma com o pop-up já visto: conta como a mesma visita
   useEffect(() => {
     if (takeLangMark()) done.current = true;
+    // Apareceu há menos de 30 minutos (fechado ou clicado): não abre nesta página
+    if (seenRecently()) done.current = true;
     const mark = (e: MouseEvent) => {
       if (!done.current || !(e.target as Element | null)?.closest?.(LANG_LINK)) return;
       try {
@@ -72,6 +93,7 @@ export default function PromoPopup() {
       if (done.current) return;
       if (document.querySelector(BUSY)) { t = setTimeout(open, 2000); return; }
       done.current = true;
+      markSeen();
       prevFocus.current = document.activeElement as HTMLElement | null;
       setMounted(true);
       track("popup_view");
