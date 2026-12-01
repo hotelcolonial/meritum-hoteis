@@ -5,16 +5,26 @@
  * mesmas que a implementação definitiva precisa seguir.
  */
 import { cpfValido, soDigitos } from "./cpf";
-import { COLABORADORES, DEMO_SENHA, INTERNOS, LIDERES, SETORES, UNIDADES } from "./demo-seed";
+import {
+  calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarProtocolo, gerarSenhaAcompanhamento, hoje,
+  normalizarProtocolo, normalizarSenha, somarDias,
+} from "./denuncia-regras";
+import {
+  AUDITORIA_SEED, COLABORADORES, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
+  SETORES, UNIDADES,
+} from "./demo-seed";
 import type { JobsRepo, LoginColaboradorResultado, Salvar } from "./repo";
-import type {
-  Colaborador, ColaboradorInput, Data, Denuncia, FiltroColaboradores, ID, Lider,
-  SessaoColaborador, SessaoInterna, Setor, Unidade, UsuarioInterno,
+import {
+  CATEGORIAS, DESTINOS, STATUS,
+  type Colaborador, type ColaboradorInput, type Denuncia, type DenunciaDetalhe, type DenunciaPublica, type DenunciaResumo,
+  type EventoAuditoria, type FiltroColaboradores, type ID, type Lider, type MensagemDenuncia, type NotaInterna,
+  type PapelInterno, type SessaoColaborador, type SessaoInterna, type Setor, type StatusDenuncia, type Unidade,
+  type UsuarioInterno,
 } from "./types";
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "1";
+const VERSAO = "2";
 
 const K = {
   versao: P + "versao",
@@ -28,6 +38,8 @@ const K = {
   senhasInternas: P + "senhas_internas",
   denuncias: P + "denuncias",
   mensagens: P + "mensagens",
+  notas: P + "notas_internas",
+  auditoria: P + "auditoria",
   sessaoColab: P + "sessao_colaborador",
   sessaoInterna: P + "sessao_interna",
 };
@@ -71,10 +83,6 @@ function hash(texto: string): string {
 }
 const hashSenha = (id: ID, senha: string) => hash(`mn:${id}:${senha}`);
 
-const hoje = (): Data => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
 const novoId = (prefixo: string) => `${prefixo}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const normalizar = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
@@ -88,8 +96,17 @@ function carregarSeed() {
   gravar(K.senhas, Object.fromEntries(COLABORADORES.filter((c) => c.senhaDefinida).map((c) => [c.id, hashSenha(c.id, DEMO_SENHA)])));
   gravar(K.internos, INTERNOS);
   gravar(K.senhasInternas, Object.fromEntries(INTERNOS.map((u) => [u.id, hashSenha(u.id, DEMO_SENHA)])));
-  gravar(K.denuncias, []);
-  gravar(K.mensagens, []);
+  const agora = hoje();
+  const dia = (n: number) => somarDias(agora, -n);
+  // Momento fictício de auditoria e notas: a data com um horário de expediente
+  const momento = (n: number, h = 10) => `${dia(n)}T${String(h).padStart(2, "0")}:00:00`;
+  gravar(K.denuncias, seedDenunciasEmDatas(agora).map(({ senha, ...d }): Denuncia => {
+    const base = { ...d, senhaHash: hashSenha(d.protocolo, senha) };
+    return d.colaboradorId ? { ...base, identificacao: "identificada", colaboradorId: d.colaboradorId } : { ...base, identificacao: "anonima", colaboradorId: null };
+  }));
+  gravar(K.mensagens, MENSAGENS_SEED.map(({ dias, ...m }, i): MensagemDenuncia => ({ ...m, id: `ms_${i + 1}`, criadaEm: dia(dias) })));
+  gravar(K.notas, NOTAS_SEED.map(({ dias, ...n }, i): NotaInterna => ({ ...n, id: `nt_${i + 1}`, em: momento(dias, 15) })));
+  gravar(K.auditoria, AUDITORIA_SEED.map(({ dias, ...a }, i): EventoAuditoria => ({ ...a, id: `au_${i + 1}`, em: momento(dias, 9 + i) })));
   gravar(K.versao, VERSAO);
 }
 
@@ -131,11 +148,94 @@ const limpar = (d: ColaboradorInput): ColaboradorInput => ({
   dataAdmissao: d.dataAdmissao || null,
 });
 
-function gerarProtocolo(): string {
-  const letras = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let s = "";
-  for (let i = 0; i < 8; i++) s += letras[Math.floor(Math.random() * letras.length)];
-  return `MN-${s.slice(0, 4)}-${s.slice(4)}`;
+
+/* ---------- Canal de Ética ---------- */
+
+const denuncias = () => ler<Denuncia[]>(K.denuncias, []);
+const mensagensDe = (id: ID) => ler<MensagemDenuncia[]>(K.mensagens, []).filter((m) => m.denunciaId === id);
+
+/** O que cada papel pode ver: regra do repositório (no Supabase, política RLS), não só da tela */
+const DESTINOS_DO_PAPEL: Record<PapelInterno, Denuncia["destino"][]> = {
+  rh: ["rh_diretoria", "rh"],
+  diretoria: ["rh_diretoria", "diretoria"],
+};
+const visiveis = (papel: PapelInterno) => denuncias().filter((d) => DESTINOS_DO_PAPEL[papel].includes(d.destino));
+
+const nomeUnidade = (id: ID | null) => (id ? ler<Unidade[]>(K.unidades, []).find((u) => u.id === id)?.nome ?? null : null);
+const nomeSetor = (id: ID | null) => (id ? ler<Setor[]>(K.setores, []).find((s) => s.id === id)?.nome ?? null : null);
+
+function paraPublica(d: Denuncia): DenunciaPublica {
+  return {
+    id: d.id,
+    protocolo: d.protocolo,
+    categoria: d.categoria,
+    unidade: nomeUnidade(d.unidadeId),
+    identificacao: d.identificacao,
+    status: d.status,
+    historico: d.historico,
+    criadaEm: d.criadaEm,
+    // Sem notas internas e sem auditoria
+    mensagens: mensagensDe(d.id).map(({ autor, texto, criadaEm }) => ({ autor, texto, criadaEm })),
+    respostaFinal: d.status === "concluida" ? d.respostaFinal : null,
+  };
+}
+
+function paraResumo(d: Denuncia): DenunciaResumo {
+  return {
+    id: d.id, protocolo: d.protocolo, categoria: d.categoria, unidade: nomeUnidade(d.unidadeId), setor: nomeSetor(d.setorId),
+    status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, prazos: calcularPrazos(d),
+  };
+}
+
+function paraDetalhe(d: Denuncia): DenunciaDetalhe {
+  const c = d.identificacao === "identificada" ? colaboradores().find((x) => x.id === d.colaboradorId) : undefined;
+  return {
+    ...paraResumo(d),
+    quando: d.quando, descricao: d.descricao, envolvidos: d.envolvidos, testemunhas: d.testemunhas,
+    historico: d.historico, respostaFinal: d.respostaFinal,
+    colaborador: c ? { nome: c.nome, unidade: nomeUnidade(c.unidadeId) ?? "", setor: nomeSetor(c.setorId) ?? "" } : null,
+    mensagens: mensagensDe(d.id),
+    notas: ler<NotaInterna[]>(K.notas, []).filter((n) => n.denunciaId === d.id),
+    auditoria: ler<EventoAuditoria[]>(K.auditoria, []).filter((a) => a.denunciaId === d.id).sort((a, b) => a.em.localeCompare(b.em)),
+  };
+}
+
+const agoraIso = () => {
+  const d = new Date();
+  return `${hoje(d)}T${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:00`;
+};
+
+function auditar(denunciaId: ID, s: SessaoInterna, acao: EventoAuditoria["acao"], detalhe: string) {
+  const lista = ler<EventoAuditoria[]>(K.auditoria, []);
+  gravar(K.auditoria, [...lista, { id: novoId("au"), denunciaId, usuarioNome: s.nome, papel: s.papel, acao, detalhe, em: agoraIso() }]);
+}
+
+function atualizar(id: ID, muda: (d: Denuncia) => Denuncia) {
+  gravar(K.denuncias, denuncias().map((d) => (d.id === id ? muda(d) : d)));
+}
+
+/** Denúncia que a sessão interna pode ver (ou o erro) */
+function daComissao(id: ID): { s: SessaoInterna; d: Denuncia } | { erro: string } {
+  const s = sessaoInterna();
+  if (!s) return { erro: "Sessão expirada. Entre de novo." };
+  const d = visiveis(s.papel).find((x) => x.id === id);
+  return d ? { s, d } : { erro: "Manifestação não encontrada." };
+}
+
+/** Primeira ação da comissão marca o primeiro retorno (prazo de 7 dias) */
+const comRetorno = (d: Denuncia): Denuncia => (d.primeiroRetornoEm ? d : { ...d, primeiroRetornoEm: hoje() });
+
+function porProtocolo(protocolo: string, senha: string): Denuncia | null {
+  const p = normalizarProtocolo(protocolo);
+  const d = denuncias().find((x) => x.protocolo === p);
+  return d && d.senhaHash === hashSenha(d.protocolo, normalizarSenha(senha)) ? d : null;
+}
+
+function novaMensagemDenunciante(d: Denuncia, texto: string): boolean {
+  const t = texto.trim();
+  if (!t || t.length > DESCRICAO_MAX || ENCERRADOS.includes(d.status)) return false;
+  gravar(K.mensagens, [...ler<MensagemDenuncia[]>(K.mensagens, []), { id: novoId("ms"), denunciaId: d.id, autor: "denunciante", texto: t, criadaEm: hoje() }]);
+  return true;
 }
 
 /* ---------- Repositório ---------- */
@@ -286,36 +386,148 @@ export const demoRepo: JobsRepo = {
     garantirSeed();
     const lista = podeLer() ? colaboradores() : [];
     const ativos = lista.filter((c) => c.ativo);
+    const papel = sessaoInterna()?.papel;
+    const minhas = papel ? visiveis(papel) : [];
     return {
       colaboradoresAtivos: ativos.length,
       colaboradoresInativos: lista.length - ativos.length,
       primeirosAcessosPendentes: ativos.filter((c) => !c.senhaDefinida).length,
       lideres: podeLer() ? ler<Lider[]>(K.lideres, []).length : 0,
-      porUnidade: ler<Unidade[]>(K.unidades, []).map((u) => ({ unidade: u.nome, ativos: ativos.filter((c) => c.unidadeId === u.id).length })),
+      porUnidade: ler<Unidade[]>(K.unidades, []).map((u) => {
+        const daUnidade = ativos.filter((c) => c.unidadeId === u.id);
+        return { unidade: u.nome, ativos: daUnidade.length, pendentes: daUnidade.filter((c) => !c.senhaDefinida).length };
+      }),
+      denunciasPorStatus: Object.fromEntries((Object.keys(STATUS) as StatusDenuncia[]).map((st) => [st, minhas.filter((d) => d.status === st).length])) as Record<StatusDenuncia, number>,
+      denunciasAtrasadas: minhas.filter((d) => calcularPrazos(d).atrasada).length,
     };
   },
 
   async criarDenuncia(dados) {
     garantirSeed();
-    const base = { id: novoId("dn"), protocolo: gerarProtocolo(), tema: dados.tema.trim(), relato: dados.relato.trim(), unidadeId: dados.unidadeId, status: "recebida" as const, criadaEm: hoje() };
+    const descricao = dados.descricao.trim();
+    if (!(dados.categoria in CATEGORIAS) || !(dados.destino in DESTINOS)) throw new Error("Dados inválidos.");
+    if (descricao.length < DESCRICAO_MIN || descricao.length > DESCRICAO_MAX) throw new Error("Descrição fora do tamanho permitido.");
+    const criadaEm = hoje();
+    const protocolo = gerarProtocolo(new Set(denuncias().map((d) => d.protocolo)));
+    const senha = gerarSenhaAcompanhamento();
+    // Só a data (sem hora), nada de IP ou navegador
+    const base = {
+      id: novoId("dn"), protocolo, senhaHash: hashSenha(protocolo, senha), categoria: dados.categoria,
+      unidadeId: nomeUnidade(dados.unidadeId) ? dados.unidadeId : null,
+      setorId: nomeSetor(dados.setorId) ? dados.setorId : null,
+      quando: { data: dados.quando.frequente ? null : dados.quando.data || null, frequente: dados.quando.frequente },
+      descricao, envolvidos: dados.envolvidos.trim(), testemunhas: dados.testemunhas.trim(), destino: dados.destino,
+      status: "recebida" as const, historico: [{ status: "recebida" as const, data: criadaEm }], criadaEm,
+      primeiroRetornoEm: null, encerradaEm: null, respostaFinal: null,
+    };
     let denuncia: Denuncia;
-    if (dados.tipo === "identificada") {
+    if (dados.identificacao === "identificada") {
       // Identificada: o colaboradorId vem da sessão, nunca de um campo do formulário
-      const s = sessaoColab();
+      const s = await demoRepo.sessaoColaborador();
       if (!s) throw new Error("Para se identificar, entre com seu CPF e senha.");
-      denuncia = { ...base, tipo: "identificada", colaboradorId: s.colaboradorId };
+      denuncia = { ...base, identificacao: "identificada", colaboradorId: s.colaboradorId };
     } else {
       // Anônima: nada de quem enviou (nem sessão, nem hora)
-      denuncia = { ...base, tipo: "anonima", colaboradorId: null };
+      denuncia = { ...base, identificacao: "anonima", colaboradorId: null };
     }
-    gravar(K.denuncias, [...ler<Denuncia[]>(K.denuncias, []), denuncia]);
-    return { protocolo: denuncia.protocolo };
+    gravar(K.denuncias, [...denuncias(), denuncia]);
+    return { protocolo, senha, criadaEm };
   },
 
-  async buscarDenunciaPorProtocolo(protocolo) {
+  async acompanharDenuncia(protocolo, senha) {
     garantirSeed();
-    const p = protocolo.trim().toUpperCase();
-    return ler<Denuncia[]>(K.denuncias, []).find((d) => d.protocolo === p) ?? null;
+    const d = porProtocolo(protocolo, senha);
+    return d ? paraPublica(d) : null;
+  },
+
+  async responderComoDenunciante(protocolo, senha, texto) {
+    const d = porProtocolo(protocolo, senha);
+    return d ? novaMensagemDenunciante(d, texto) : false;
+  },
+
+  async minhasDenuncias() {
+    garantirSeed();
+    const s = await demoRepo.sessaoColaborador();
+    if (!s) return [];
+    return denuncias()
+      .filter((d) => d.identificacao === "identificada" && d.colaboradorId === s.colaboradorId)
+      .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
+      .map(paraPublica);
+  },
+
+  async responderMinhaDenuncia(id, texto) {
+    const s = await demoRepo.sessaoColaborador();
+    const d = s && denuncias().find((x) => x.id === id && x.identificacao === "identificada" && x.colaboradorId === s.colaboradorId);
+    return d ? novaMensagemDenunciante(d, texto) : false;
+  },
+
+  async listarDenuncias(filtro = {}) {
+    garantirSeed();
+    const s = sessaoInterna();
+    if (!s) return [];
+    return visiveis(s.papel)
+      .filter((d) => !filtro.status || d.status === filtro.status)
+      .filter((d) => !filtro.categoria || d.categoria === filtro.categoria)
+      .filter((d) => !filtro.unidadeId || d.unidadeId === filtro.unidadeId)
+      .filter((d) => !filtro.de || d.criadaEm >= filtro.de)
+      .filter((d) => !filtro.ate || d.criadaEm <= filtro.ate)
+      .sort((a, b) => b.criadaEm.localeCompare(a.criadaEm))
+      .map(paraResumo);
+  },
+
+  async abrirDenuncia(id) {
+    garantirSeed();
+    const r = daComissao(id);
+    if ("erro" in r) return null;
+    // Auditoria: quem abriu (uma vez a cada 30 minutos por pessoa, para não repetir a cada clique)
+    const ultimo = ler<EventoAuditoria[]>(K.auditoria, []).filter((a) => a.denunciaId === id && a.usuarioNome === r.s.nome && a.acao === "abriu").pop();
+    if (!ultimo || Date.now() - new Date(ultimo.em).getTime() > 30 * 60 * 1000) auditar(id, r.s, "abriu", "Abriu a manifestação");
+    return paraDetalhe(r.d);
+  },
+
+  async mudarStatus(id, status, justificativa, respostaFinal) {
+    const r = daComissao(id);
+    if ("erro" in r) return { ok: false, erro: r.erro };
+    const { s, d } = r;
+    const j = justificativa.trim();
+    if (!(status in STATUS)) return { ok: false, erro: "Status inválido." };
+    if (ENCERRADOS.includes(d.status)) return { ok: false, erro: "Esta manifestação já foi encerrada." };
+    if (status === d.status) return { ok: false, erro: "Escolha um status diferente do atual." };
+    if (!j) return { ok: false, erro: "A justificativa é obrigatória." };
+    const resposta = (respostaFinal ?? "").trim();
+    if (status === "concluida" && !resposta) return { ok: false, erro: "Escreva a resposta final ao denunciante." };
+    const data = hoje();
+    atualizar(id, (x) => ({
+      ...comRetorno(x),
+      status,
+      historico: [...x.historico, { status: status as StatusDenuncia, data }],
+      encerradaEm: ENCERRADOS.includes(status) ? data : null,
+      respostaFinal: status === "concluida" ? resposta : x.respostaFinal,
+    }));
+    auditar(id, s, "status", `De ${STATUS[d.status]} para ${STATUS[status]}. Justificativa: ${j}`);
+    return { ok: true, valor: paraDetalhe(denuncias().find((x) => x.id === id)!) };
+  },
+
+  async enviarMensagemComissao(id, texto) {
+    const r = daComissao(id);
+    if ("erro" in r) return { ok: false, erro: r.erro };
+    const t = texto.trim();
+    if (!t) return { ok: false, erro: "Escreva a mensagem." };
+    if (ENCERRADOS.includes(r.d.status)) return { ok: false, erro: "Esta manifestação já foi encerrada." };
+    gravar(K.mensagens, [...ler<MensagemDenuncia[]>(K.mensagens, []), { id: novoId("ms"), denunciaId: id, autor: "comissao", texto: t, criadaEm: hoje() }]);
+    atualizar(id, comRetorno);
+    auditar(id, r.s, "mensagem", "Enviou mensagem ao denunciante");
+    return { ok: true, valor: paraDetalhe(denuncias().find((x) => x.id === id)!) };
+  },
+
+  async adicionarNotaInterna(id, texto) {
+    const r = daComissao(id);
+    if ("erro" in r) return { ok: false, erro: r.erro };
+    const t = texto.trim();
+    if (!t) return { ok: false, erro: "Escreva a nota." };
+    gravar(K.notas, [...ler<NotaInterna[]>(K.notas, []), { id: novoId("nt"), denunciaId: id, autorNome: r.s.nome, texto: t, em: agoraIso() }]);
+    auditar(id, r.s, "nota", "Adicionou nota interna");
+    return { ok: true, valor: paraDetalhe(denuncias().find((x) => x.id === id)!) };
   },
 
   async restaurarDemo() {

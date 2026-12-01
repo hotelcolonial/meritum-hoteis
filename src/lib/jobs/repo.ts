@@ -1,6 +1,7 @@
 import type {
-  Colaborador, ColaboradorInput, Data, Denuncia, FiltroColaboradores, ID, Lider, NovaDenuncia,
-  PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor, Unidade,
+  Colaborador, ColaboradorInput, Data, DenunciaDetalhe, DenunciaPublica, DenunciaResumo, FiltroColaboradores,
+  FiltroDenuncias, ID, Lider, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
+  StatusDenuncia, Unidade,
 } from "./types";
 
 export type LoginColaboradorResultado =
@@ -44,9 +45,25 @@ export interface JobsRepo {
   importarColaboradores(linhas: ColaboradorInput[]): Promise<{ importados: number; erros: { linha: number; erro: string }[] }>;
   resumo(): Promise<Resumo>;
 
-  /* Canal de Ética (telas na próxima etapa) */
-  criarDenuncia(dados: NovaDenuncia): Promise<{ protocolo: string }>;
-  buscarDenunciaPorProtocolo(protocolo: string): Promise<Denuncia | null>;
+  /* Canal de Ética: denunciante (sem login, ou logado para as identificadas) */
+  /** Devolve o protocolo e a senha de acompanhamento (a senha só existe aqui; depois, só o hash) */
+  criarDenuncia(dados: NovaDenuncia): Promise<{ protocolo: string; senha: string; criadaEm: Data }>;
+  /** Protocolo + senha. Mesmo resultado (null) para protocolo inexistente ou senha errada. */
+  acompanharDenuncia(protocolo: string, senha: string): Promise<DenunciaPublica | null>;
+  responderComoDenunciante(protocolo: string, senha: string, texto: string): Promise<boolean>;
+  /** Só as identificadas do colaborador logado */
+  minhasDenuncias(): Promise<DenunciaPublica[]>;
+  responderMinhaDenuncia(id: ID, texto: string): Promise<boolean>;
+
+  /* Canal de Ética: comissão. Cada papel só vê o que foi enviado para ele (RH: "RH e Diretoria" e "Somente RH";
+     Diretoria: "RH e Diretoria" e "Somente Diretoria"). Não existe apagar: só arquivar, com justificativa. */
+  listarDenuncias(filtro?: FiltroDenuncias): Promise<DenunciaResumo[]>;
+  /** Registra "abriu" na auditoria */
+  abrirDenuncia(id: ID): Promise<DenunciaDetalhe | null>;
+  /** Justificativa obrigatória (fica na auditoria). Concluída exige a resposta final ao denunciante. */
+  mudarStatus(id: ID, status: StatusDenuncia, justificativa: string, respostaFinal?: string): Promise<Salvar<DenunciaDetalhe>>;
+  enviarMensagemComissao(id: ID, texto: string): Promise<Salvar<DenunciaDetalhe>>;
+  adicionarNotaInterna(id: ID, texto: string): Promise<Salvar<DenunciaDetalhe>>;
 
   /** Só no modo demo: apaga tudo e recarrega os dados fictícios */
   restaurarDemo?(): Promise<void>;

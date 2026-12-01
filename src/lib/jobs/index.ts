@@ -23,4 +23,4 @@ export function getRepo(): JobsRepo {
 }
 
 export type { JobsRepo } from "./repo";
-export type * from "./types";
+export * from "./types";

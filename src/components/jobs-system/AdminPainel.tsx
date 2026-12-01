@@ -1,31 +1,36 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
 import AdminColaboradores from "./AdminColaboradores";
-import { Carregando, useIr } from "./shared";
+import { Carregando, TopBar, useIr } from "./shared";
 import { getRepo, type Resumo, type SessaoInterna } from "@/lib/jobs";
 import { ROUTES } from "@/lib/site";
 
-const SECOES = [
-  { id: "visao-geral", nome: "Visão geral" },
-  { id: "colaboradores", nome: "Colaboradores" },
-  { id: "denuncias", nome: "Denúncias" },
-  { id: "avaliacoes", nome: "Avaliações" },
-  { id: "acoes", nome: "Ações de melhoria" },
-  { id: "vagas", nome: "Vagas" },
-] as const;
-type SecaoId = (typeof SECOES)[number]["id"];
+type Secao = { id: string; nome: string; icone: ReactNode; disponivel: boolean };
 
-const secaoDoHash = (): SecaoId => {
+const SECOES: Secao[] = [
+  { id: "visao-geral", nome: "Visão geral", icone: JOBS_ICONS.grid, disponivel: true },
+  { id: "colaboradores", nome: "Colaboradores", icone: JOBS_ICONS.people, disponivel: true },
+  { id: "denuncias", nome: "Denúncias", icone: JOBS_ICONS.shield, disponivel: false },
+  { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: false },
+  { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: false },
+  { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: false },
+];
+
+const secaoDoHash = (): string => {
   const h = typeof window === "undefined" ? "" : window.location.hash.slice(1);
-  return (SECOES.find((s) => s.id === h)?.id ?? "visao-geral") as SecaoId;
+  return SECOES.find((s) => s.id === h && s.disponivel)?.id ?? "visao-geral";
 };
+
+const PAPEL = { rh: "RH", diretoria: "Diretoria" } as const;
 
 /** /jobs/admin/painel: só com sessão interna (sem sessão, volta para o login). A seção fica no #hash da URL. */
 export default function AdminPainel() {
   const ir = useIr();
   const [sessao, setSessao] = useState<SessaoInterna | null>(null);
-  const [secao, setSecao] = useState<SecaoId>("visao-geral");
+  const [secao, setSecao] = useState("visao-geral");
+  const [menu, setMenu] = useState(false);
 
   useEffect(() => {
     getRepo().sessaoInterna().then((s) => {
@@ -33,59 +38,71 @@ export default function AdminPainel() {
       setSessao(s);
       setSecao(secaoDoHash());
     });
-    const onHash = () => setSecao(secaoDoHash());
+    const onHash = () => { setSecao(secaoDoHash()); setMenu(false); };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, [ir]);
+
+  // Gaveta do celular: Esc fecha
+  useEffect(() => {
+    if (!menu) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setMenu(false); };
+    document.addEventListener("keydown", esc);
+    return () => document.removeEventListener("keydown", esc);
+  }, [menu]);
 
   const sair = async () => {
     await getRepo().sairInterno();
     ir(ROUTES.jobsAdmin, true);
   };
 
-  if (!sessao) return <section className="js-page"><div className="jb-wrap"><Carregando /></div></section>;
+  if (!sessao) return <><TopBar titulo="Painel interno" /><Carregando /></>;
 
-  const atual = SECOES.find((s) => s.id === secao)!;
   return (
-    <section className="js-page js-admin">
-      <div className="jb-wrap js-admin__grid">
-        <aside className="js-side">
-          <div className="js-side__user">
-            <span className="js-side__name">{sessao.nome}</span>
-            <span className="js-side__role">{sessao.papel === "rh" ? "RH" : "Diretoria: somente leitura"}</span>
-          </div>
-          <nav className="js-side__nav" aria-label="Painel interno">
-            {SECOES.map((s) => (
-              <a key={s.id} href={`#${s.id}`} className={"js-side__link mn-focus" + (s.id === secao ? " is-active" : "")} aria-current={s.id === secao ? "page" : undefined}>
-                {s.nome}
+    <>
+      <TopBar titulo="Painel interno" usuario={sessao.nome} papel={PAPEL[sessao.papel]} onSair={sair} onMenu={() => setMenu(true)} menuAberto={menu} inicio={ROUTES.jobsAdminPainel} />
+      <div className="js-shell">
+        <nav id="js-sidebar" className={"js-sidebar" + (menu ? " is-open" : "")} aria-label="Painel interno">
+          {SECOES.map((s) =>
+            s.disponivel ? (
+              <a key={s.id} href={`#${s.id}`} className={"js-nav mn-focus" + (s.id === secao ? " is-active" : "")} aria-current={s.id === secao ? "page" : undefined} onClick={() => setMenu(false)}>
+                <JobsIcon size={18}>{s.icone}</JobsIcon>{s.nome}
               </a>
-            ))}
-          </nav>
-          <button type="button" className="js-link js-side__out mn-focus" onClick={sair}>Sair</button>
-        </aside>
-        <div className="js-content">
-          {secao === "visao-geral" && <VisaoGeral sessao={sessao} />}
-          {secao === "colaboradores" && <AdminColaboradores podeEditar={sessao.papel === "rh"} />}
-          {secao !== "visao-geral" && secao !== "colaboradores" && (
-            <div className="js-card js-empty">
-              <h1 className="js-title">{atual.nome}</h1>
-              <p className="js-lead">Disponível na próxima etapa.</p>
-            </div>
+            ) : (
+              <span key={s.id} className="js-nav is-disabled" aria-disabled="true">
+                <JobsIcon size={18}>{s.icone}</JobsIcon>{s.nome}<span className="js-soonpill">Em breve</span>
+              </span>
+            ),
           )}
-        </div>
+        </nav>
+        <div className={"js-overlay" + (menu ? " is-open" : "")} onClick={() => setMenu(false)} aria-hidden="true" />
+        <main className="js-content">
+          {secao === "visao-geral" && <VisaoGeral />}
+          {secao === "colaboradores" && <AdminColaboradores podeEditar={sessao.papel === "rh"} />}
+        </main>
       </div>
-    </section>
+    </>
   );
 }
 
-function VisaoGeral({ sessao }: { sessao: SessaoInterna }) {
+function Numero({ rotulo, valor, icone, alerta }: { rotulo: string; valor: number; icone: ReactNode; alerta?: boolean }) {
+  return (
+    <div className={"js-card js-stat" + (alerta && valor > 0 ? " js-stat--alert" : "")}>
+      <span className="js-stat__label">{rotulo}</span>
+      <span className="js-stat__value">{valor}</span>
+      <JobsIcon size={18}>{icone}</JobsIcon>
+    </div>
+  );
+}
+
+function VisaoGeral() {
   const repo = getRepo();
   const [resumo, setResumo] = useState<Resumo | null>(null);
   const [confirmar, setConfirmar] = useState(false);
   const [aviso, setAviso] = useState("");
-
   const [versao, setVersao] = useState(0);
   const carregar = useCallback(() => setVersao((v) => v + 1), []);
+
   useEffect(() => {
     let vivo = true;
     getRepo().resumo().then((r) => { if (vivo) setResumo(r); });
@@ -99,35 +116,51 @@ function VisaoGeral({ sessao }: { sessao: SessaoInterna }) {
     carregar();
   };
 
+  if (!resumo) return <Carregando />;
+  const abertas = resumo.denunciasPorStatus.recebida + resumo.denunciasPorStatus.em_analise + resumo.denunciasPorStatus.em_apuracao;
+
   return (
     <>
-      <h1 className="js-title">Visão geral</h1>
-      <p className="js-lead">Olá, {sessao.nome}.</p>
-      {!resumo ? <Carregando /> : (
-        <div className="js-stats">
-          <div className="js-card js-stat"><span className="js-stat__n">{resumo.colaboradoresAtivos}</span><span className="js-stat__l">Colaboradores ativos</span></div>
-          <div className="js-card js-stat"><span className="js-stat__n">{resumo.primeirosAcessosPendentes}</span><span className="js-stat__l">Primeiros acessos pendentes</span></div>
-          <div className="js-card js-stat"><span className="js-stat__n">{resumo.lideres}</span><span className="js-stat__l">Líderes</span></div>
-          {resumo.porUnidade.map((u) => (
-            <div key={u.unidade} className="js-card js-stat"><span className="js-stat__n">{u.ativos}</span><span className="js-stat__l">Ativos em {u.unidade}</span></div>
-          ))}
+      <div className="js-pagehead">
+        <div>
+          <h1 className="js-h1">Visão geral</h1>
+          <p className="js-sub">Resumo do cadastro e do Canal de Ética.</p>
         </div>
-      )}
+      </div>
+      <div className="js-stats">
+        <Numero rotulo="Colaboradores ativos" valor={resumo.colaboradoresAtivos} icone={JOBS_ICONS.people} />
+        <Numero rotulo="Primeiros acessos pendentes" valor={resumo.primeirosAcessosPendentes} icone={JOBS_ICONS.person} />
+        <Numero rotulo="Líderes" valor={resumo.lideres} icone={JOBS_ICONS.star} />
+        <Numero rotulo="Denúncias abertas" valor={abertas} icone={JOBS_ICONS.shield} />
+      </div>
+      <div className="js-card js-section" style={{ marginTop: 16 }}>
+        <div className="js-card__head"><h2 className="js-h2">Colaboradores por unidade</h2></div>
+        <div className="js-table-wrap">
+          <table className="js-table">
+            <thead><tr><th scope="col">Unidade</th><th scope="col" className="is-num">Ativos</th><th scope="col" className="is-num">Primeiro acesso pendente</th></tr></thead>
+            <tbody>
+              {resumo.porUnidade.map((u) => (
+                <tr key={u.unidade}><td className="js-table__strong">{u.unidade}</td><td className="is-num">{u.ativos}</td><td className="is-num">{u.pendentes}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
       {repo.restaurarDemo && (
-        <div className="js-card js-restore">
+        <div className="js-card js-democard">
           <div>
-            <h2 className="js-subtitle">Dados da demonstração</h2>
-            <p className="js-text">Apaga tudo o que foi alterado neste navegador e recarrega os dados fictícios.</p>
+            <h2 className="js-h2">Dados da demonstração</h2>
+            <p className="js-sub">Apaga o que foi alterado neste navegador e recarrega os dados fictícios.</p>
           </div>
           {confirmar ? (
             <div className="js-actions">
-              <button type="button" className="jb-btn jb-btn--gold jb-btn--sm mn-focus" onClick={restaurar}>Confirmar</button>
-              <button type="button" className="jb-btn jb-btn--navy jb-btn--sm mn-focus" onClick={() => setConfirmar(false)}>Cancelar</button>
+              <button type="button" className="js-btn js-btn--sm" onClick={restaurar}>Confirmar</button>
+              <button type="button" className="js-btn js-btn--secondary js-btn--sm" onClick={() => setConfirmar(false)}>Cancelar</button>
             </div>
           ) : (
-            <button type="button" className="jb-btn jb-btn--navy jb-btn--sm mn-focus" onClick={() => { setAviso(""); setConfirmar(true); }}>Restaurar dados da demonstração</button>
+            <button type="button" className="js-btn js-btn--secondary js-btn--sm" onClick={() => { setAviso(""); setConfirmar(true); }}>Restaurar dados da demonstração</button>
           )}
-          {aviso && <p className="js-ok" role="status">{aviso}</p>}
+          {aviso && <p className="js-success" role="status">{aviso}</p>}
         </div>
       )}
     </>

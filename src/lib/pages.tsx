@@ -7,7 +7,7 @@ import AdminLogin from "@/components/jobs-system/AdminLogin";
 import AdminPainel from "@/components/jobs-system/AdminPainel";
 import ColaboradorLogin from "@/components/jobs-system/ColaboradorLogin";
 import ColaboradorPainel from "@/components/jobs-system/ColaboradorPainel";
-import { jobsModoDemo, jobsSistemaAtivo } from "@/lib/jobs";
+import { jobsSistemaAtivo } from "@/lib/jobs";
 import { CONTENT, type SiteContent } from "@/content";
 import type { Locale } from "@/i18n/config";
 import { getDict, type Dict } from "@/i18n/dictionaries";
@@ -109,5 +109,5 @@ function renderJobs(key: JobsKey, locale: Locale): ReactNode {
     jobsAdmin: <AdminLogin />,
     jobsAdminPainel: <AdminPainel />,
   }[key];
-  return <JobsSystemPage demo={jobsModoDemo}>{tela}</JobsSystemPage>;
+  return <JobsSystemPage>{tela}</JobsSystemPage>;
 }

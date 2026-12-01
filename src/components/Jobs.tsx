@@ -317,18 +317,15 @@ export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | 
 }
 
 /**
- * Páginas do sistema de Carreiras (colaborador e painel interno): faixa do modo demo, cabeçalho Jobs e a tela.
- * As telas são componentes de cliente em components/jobs-system e só falam com o backend pelo JobsRepo.
+ * Páginas do sistema de Carreiras (logins, painéis, denúncia e acompanhamento): visual de aplicativo, sem o
+ * cabeçalho Jobs e sem o rodapé do site. Cada tela (components/jobs-system) monta a própria barra superior,
+ * com a faixa do modo demo, e só fala com o backend pelo JobsRepo.
  */
-export function JobsSystemPage({ demo, children }: { demo: boolean; children: ReactNode }) {
+export function JobsSystemPage({ children }: { children: ReactNode }) {
   return (
-    <div className="jb js">
-      {demo && (
-        <p className="js-demo" role="note">Demonstração: os dados são fictícios e ficam salvos só neste navegador.</p>
-      )}
-      <JobsHeader />
+    <div className="js-app">
       <span id="mn-conteudo" tabIndex={-1} />
-      <div className="js-main">{children}</div>
+      {children}
     </div>
   );
 }
