@@ -5,6 +5,7 @@ import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
 import AdminAcoes from "./AdminAcoes";
 import AdminAvaliacoes from "./AdminAvaliacoes";
 import AdminColaboradores from "./AdminColaboradores";
+import AdminConfiguracoes from "./AdminConfiguracoes";
 import AdminDenuncias from "./AdminDenuncias";
 import AdminVagas from "./AdminVagas";
 import { Carregando, TopBar, useIr } from "./shared";
@@ -20,6 +21,7 @@ const SECOES: Secao[] = [
   { id: "avaliacoes", nome: "Avaliações", icone: JOBS_ICONS.clipboard, disponivel: true },
   { id: "acoes", nome: "Ações de melhoria", icone: JOBS_ICONS.check, disponivel: true },
   { id: "vagas", nome: "Vagas", icone: JOBS_ICONS.briefcase, disponivel: true },
+  { id: "configuracoes", nome: "Configurações", icone: JOBS_ICONS.sliders, disponivel: true },
 ];
 
 const secaoDoHash = (): string => {
@@ -87,6 +89,7 @@ export default function AdminPainel() {
           {secao === "avaliacoes" && <AdminAvaliacoes podeEditar={sessao.papel === "rh"} />}
           {secao === "acoes" && <AdminAcoes podeEditar={sessao.papel === "rh"} />}
           {secao === "vagas" && <AdminVagas podeEditar={sessao.papel === "rh"} />}
+          {secao === "configuracoes" && <AdminConfiguracoes podeEditar={sessao.papel === "rh"} />}
         </main>
       </div>
     </>

@@ -6,7 +6,7 @@
  * - níveis de risco: Baixo (70 ou mais), Moderado (50 a 69), Alto (menos de 50);
  * - ANONIMATO: recorte com menos de 5 respondentes não mostra número nenhum (nem a contagem).
  */
-import { DIMENSOES, PERGUNTA_POR_ID, PERGUNTAS } from "./questionario";
+import { DIMENSOES, perguntasDe, type Dimensao } from "./questionario";
 
 export const MIN_RESPOSTAS = 5;
 export const AVISO_OCULTO = "Resultado oculto para proteger o anonimato (menos de 5 respostas).";
@@ -30,39 +30,53 @@ export function nivelRisco(nota: number): Risco {
 export type RespostaCalculo = { perguntaId: string; valor: number };
 
 /**
- * Respondentes de um recorte: todas as perguntas são obrigatórias, então cada respondente tem exatamente uma
- * resposta na primeira pergunta do questionário (as respostas não guardam quem respondeu).
+ * Respondentes de um recorte: todas as perguntas (ativas no ciclo) são obrigatórias, então cada respondente tem
+ * exatamente uma resposta em cada pergunta do ciclo, e o número de respondentes é o maior número de respostas de
+ * uma pergunta (as respostas não guardam quem respondeu). Igual ao avaliacao_agregado do banco, e independe de
+ * qual pergunta foi desativada.
  */
-const PRIMEIRA = PERGUNTAS[0].id;
-export const contarRespondentes = (respostas: RespostaCalculo[]) => respostas.filter((r) => r.perguntaId === PRIMEIRA).length;
+export function contarRespondentes(respostas: RespostaCalculo[]): number {
+  const n = new Map<string, number>();
+  for (const r of respostas) n.set(r.perguntaId, (n.get(r.perguntaId) ?? 0) + 1);
+  return Math.max(0, ...n.values());
+}
 
-export type NotaDimensao = { id: string; nome: string; nota: number; risco: Risco };
-
-/** Nota de cada dimensão (arredondada), na ordem do questionário; dimensões sem resposta ficam de fora */
-export function notasPorDimensao(respostas: RespostaCalculo[]): NotaDimensao[] {
+/** Soma das notas por dimensão → nota arredondada, na ordem do questionário */
+function notasDasSomas(itens: [string, number][], dimensoes: Dimensao[]): NotaDimensao[] {
+  const porId = new Map(perguntasDe(dimensoes).map((p) => [p.id, p]));
   const soma = new Map<string, { total: number; n: number }>();
-  for (const r of respostas) {
-    const p = PERGUNTA_POR_ID.get(r.perguntaId);
-    if (!p) continue;
+  for (const [perguntaId, valor] of itens) {
+    const p = porId.get(perguntaId);
+    if (!p || typeof valor !== "number") continue;
     const s = soma.get(p.dimensaoId) ?? { total: 0, n: 0 };
-    s.total += pontuar(r.valor, p.negativa);
+    s.total += pontuar(valor, p.negativa);
     s.n += 1;
     soma.set(p.dimensaoId, s);
   }
-  return DIMENSOES.filter((d) => soma.has(d.id)).map((d) => {
+  return dimensoes.filter((d) => soma.has(d.id)).map((d) => {
     const s = soma.get(d.id)!;
     const nota = Math.round(s.total / s.n);
     return { id: d.id, nome: d.nome, nota, risco: nivelRisco(nota) };
   });
 }
 
+export type NotaDimensao = { id: string; nome: string; nota: number; risco: Risco };
+
+/**
+ * Nota de cada dimensão (arredondada), na ordem do questionário; dimensões sem resposta ficam de fora.
+ * dimensoes: o questionário DA VERSÃO DO CICLO (perguntas negativas e nomes daquela versão).
+ */
+export function notasPorDimensao(respostas: RespostaCalculo[], dimensoes: Dimensao[] = DIMENSOES): NotaDimensao[] {
+  return notasDasSomas(respostas.map((r) => [r.perguntaId, r.valor]), dimensoes);
+}
+
 export type Recorte = { oculto: true } | { oculto: false; respondentes: number; dimensoes: NotaDimensao[] };
 
 /** Resultado de um recorte com a regra do anonimato aplicada: abaixo de 5 respondentes, nenhum número sai daqui */
-export function resultadoDoRecorte(respostas: RespostaCalculo[]): Recorte {
+export function resultadoDoRecorte(respostas: RespostaCalculo[], dimensoes: Dimensao[] = DIMENSOES): Recorte {
   const respondentes = contarRespondentes(respostas);
   if (respondentes < MIN_RESPOSTAS) return { oculto: true };
-  return { oculto: false, respondentes, dimensoes: notasPorDimensao(respostas) };
+  return { oculto: false, respondentes, dimensoes: notasPorDimensao(respostas, dimensoes) };
 }
 
 /**
@@ -70,19 +84,6 @@ export function resultadoDoRecorte(respostas: RespostaCalculo[]): Recorte {
  * nunca as respostas individuais). Como todas as perguntas são obrigatórias, cada pergunta tem o mesmo número de
  * respostas e a média das notas é a nota da média (pontuar é linear).
  */
-export function notasDeMedias(medias: Record<string, number>): NotaDimensao[] {
-  const soma = new Map<string, { total: number; n: number }>();
-  for (const [perguntaId, media] of Object.entries(medias)) {
-    const p = PERGUNTA_POR_ID.get(perguntaId);
-    if (!p || typeof media !== "number") continue;
-    const s = soma.get(p.dimensaoId) ?? { total: 0, n: 0 };
-    s.total += pontuar(media, p.negativa);
-    s.n += 1;
-    soma.set(p.dimensaoId, s);
-  }
-  return DIMENSOES.filter((d) => soma.has(d.id)).map((d) => {
-    const s = soma.get(d.id)!;
-    const nota = Math.round(s.total / s.n);
-    return { id: d.id, nome: d.nome, nota, risco: nivelRisco(nota) };
-  });
+export function notasDeMedias(medias: Record<string, number>, dimensoes: Dimensao[] = DIMENSOES): NotaDimensao[] {
+  return notasDasSomas(Object.entries(medias), dimensoes);
 }

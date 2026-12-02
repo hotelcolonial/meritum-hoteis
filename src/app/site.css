@@ -530,8 +530,7 @@ html .jp :is(h1, h2)[class^="jp-"] { font-family: var(--font-sans) !important; f
 .jp-card strong { font-weight: 600; color: #111827; }
 .jp-resumo { margin-top: 28px; padding: 20px 24px 12px; border: 1px solid #D6E2EE; border-radius: 8px; background: #F3F7FB; }
 .jp-resumo .jp-h2 { margin-top: 0; }
-/* Trechos a confirmar: amarelo claro */
-.jp-pendente { padding: 1px 3px; border-radius: 3px; background: #FEF9C3; color: inherit; }
+.jp-card a { color: #093B6B; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; overflow-wrap: anywhere; }
 @media (max-width: 640px) {
   .jp-main { padding: 16px 12px 48px; }
   .jp-card { padding: 24px 20px 16px; }
@@ -813,6 +812,21 @@ textarea.js-input { height: auto; min-height: 96px; padding: 10px 12px; line-hei
 .js-table__strong { font-weight: 500; }
 .js-table__click { cursor: pointer; }
 .js-nowrap { white-space: nowrap; }
+/* Configurações: editor do questionário e histórico */
+.js-qdim { margin: 0; padding: 16px 0 0; border: 0; border-top: 1px solid #E5E7EB; min-width: 0; }
+.js-qdim__nome { padding: 0; font-size: 15px; font-weight: 600; color: #111827; }
+.js-qlista { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; padding: 0; list-style: none; }
+.js-qitem { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid #E5E7EB; border-radius: 8px; background: #FFFFFF; }
+.js-qitem.is-off { background: #F9FAFB; }
+.js-qitem.is-off .js-qitem__ler { color: #9CA3AF; }
+.js-qitem__topo { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.js-qitem__id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #6B7280; }
+.js-qitem__texto { height: auto; min-height: 60px; padding: 8px 12px; line-height: 1.45; resize: vertical; }
+.js-qitem__ler { margin: 0; font-size: 14px; line-height: 1.5; color: #111827; }
+.js-qitem__acoes { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 14px; }
+.js-qitem__check { display: inline-flex; align-items: center; gap: 8px; color: #111827; cursor: pointer; }
+.js-qitem__check input { accent-color: #052744; width: 16px; height: 16px; }
+.js-mudancas { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .js-empty { padding: 32px 16px; text-align: center; font-size: 14px; color: #6B7280; }
 .js-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E5E7EB; }
 .js-filters--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }

@@ -2,11 +2,10 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "../LocaleLink";
-import { Campo, Erro, TopBar, useIr } from "./shared";
+import { CaixaAviso, Campo, Erro, TopBar, useConfigPublica, useIr } from "./shared";
 import { getRepo, jobsModoDemo } from "@/lib/jobs";
 import { formatarCpf, mascaraCpf, soDigitos } from "@/lib/jobs/cpf";
 import { DEMO_ACESSOS } from "@/lib/jobs/demo-seed";
-import { AVISO_PRIVACIDADE_RESUMO, AVISO_PRIVACIDADE_VERSAO } from "@/lib/jobs/privacidade";
 import { ROUTES } from "@/lib/site";
 
 const ERRO_LOGIN = "CPF ou senha inválidos.";
@@ -16,18 +15,28 @@ const ERRO_AVISO = "Para continuar, marque que leu e entendeu o Aviso de Privaci
 /** Veio do formulário de denúncia para se identificar: volta para ele depois de entrar (só esse destino é aceito) */
 const destino = () => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("voltar") === "denuncia" ? ROUTES.jobsDenuncia : ROUTES.jobsPainel);
 
-/** /jobs/colaborador: entrar com CPF e senha; se ainda não há senha, "Primeiro acesso" (confere a admissão e cria a senha). */
+/**
+ * /jobs/colaborador: entrar com CPF e senha; se ainda não há senha, "Primeiro acesso" (confere a admissão e cria a
+ * senha). Ciência do Aviso de Privacidade: no primeiro acesso, na troca da senha temporária (se pendente) e quando o
+ * aviso mudou desde a última ciência (etapa "aviso"); sem ela, nenhuma sessão é criada.
+ */
 export default function ColaboradorLogin() {
   const ir = useIr();
-  const [etapa, setEtapa] = useState<"login" | "primeiro" | "trocar">("login");
+  const [etapa, setEtapa] = useState<"login" | "primeiro" | "trocar" | "aviso">("login");
+  const config = useConfigPublica();
+  /** Versão do aviso pedida pelo login (aviso atualizado) */
+  const [versaoPedida, setVersaoPedida] = useState("");
+  /** Troca da senha temporária com o aviso também pendente */
+  const [avisoNaTroca, setAvisoNaTroca] = useState(false);
   // Modo demo: já vem preenchido com o colaborador de teste
   const [cpf, setCpf] = useState(jobsModoDemo ? formatarCpf(DEMO_ACESSOS.cpf) : "");
   const [senha, setSenha] = useState(jobsModoDemo ? DEMO_ACESSOS.senha : "");
   const [admissao, setAdmissao] = useState("");
   const [nova, setNova] = useState("");
   const [confirma, setConfirma] = useState("");
-  /** Primeiro acesso: ciência do Aviso de Privacidade (obrigatória) */
+  /** Ciência do Aviso de Privacidade (obrigatória onde a caixa aparece) */
   const [ciente, setCiente] = useState(false);
+  const marcarCiente = (v: boolean) => { setCiente(v); if (v && erro === ERRO_AVISO) setErro(""); };
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -45,7 +54,8 @@ export default function ColaboradorLogin() {
     setEnviando(false);
     if (r.ok) ir(destino());
     else if (r.motivo === "primeiro_acesso") { setSenha(""); setEtapa("primeiro"); }
-    else if (r.motivo === "trocar_senha") { setNova(""); setConfirma(""); setEtapa("trocar"); }
+    else if (r.motivo === "trocar_senha") { setNova(""); setConfirma(""); setCiente(false); setAvisoNaTroca(r.avisoPendente); setEtapa("trocar"); }
+    else if (r.motivo === "aviso_privacidade") { setCiente(false); setVersaoPedida(r.versao); setEtapa("aviso"); }
     else setErro(ERRO_LOGIN);
   };
 
@@ -56,8 +66,9 @@ export default function ColaboradorLogin() {
     if (nova !== confirma) { setErro("As senhas não são iguais."); return; }
     if (soDigitos(cpf).length !== 11 || !admissao) { setErro(ERRO_PRIMEIRO); return; }
     if (!ciente) { setErro(ERRO_AVISO); return; }
+    if (!config) { setErro("Carregando o Aviso de Privacidade. Tente de novo em instantes."); return; }
     setEnviando(true);
-    const r = await getRepo().definirSenha(soDigitos(cpf), admissao, nova, AVISO_PRIVACIDADE_VERSAO);
+    const r = await getRepo().definirSenha(soDigitos(cpf), admissao, nova, config.avisoVersao);
     setEnviando(false);
     if (r.ok) ir(destino());
     else setErro(ERRO_PRIMEIRO);
@@ -70,10 +81,26 @@ export default function ColaboradorLogin() {
     if (nova.length < 8) { setErro("A senha precisa ter pelo menos 8 caracteres."); return; }
     if (nova !== confirma) { setErro("As senhas não são iguais."); return; }
     if (nova === senha) { setErro("A nova senha precisa ser diferente da temporária."); return; }
+    if (avisoNaTroca && !ciente) { setErro(ERRO_AVISO); return; }
+    if (avisoNaTroca && !config) { setErro("Carregando o Aviso de Privacidade. Tente de novo em instantes."); return; }
     setEnviando(true);
-    const r = await getRepo().trocarSenhaColaborador?.(soDigitos(cpf), senha, nova);
+    const r = await getRepo().trocarSenhaColaborador?.(soDigitos(cpf), senha, nova, avisoNaTroca ? config?.avisoVersao : undefined);
     setEnviando(false);
     if (r?.ok) ir(destino());
+    else { setErro(ERRO_LOGIN); setSenha(""); setEtapa("login"); }
+  };
+
+  /** Aviso atualizado: registra a ciência e entra (a senha já foi conferida, e é conferida de novo) */
+  const aceitarAviso = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro("");
+    if (!ciente) { setErro(ERRO_AVISO); return; }
+    setEnviando(true);
+    const r = await getRepo().loginColaborador(soDigitos(cpf), senha, versaoPedida);
+    setEnviando(false);
+    if (r.ok) ir(destino());
+    // O aviso mudou de novo nesse meio-tempo: mostra a versão nova
+    else if (r.motivo === "aviso_privacidade") { setCiente(false); setVersaoPedida(r.versao); setErro("O Aviso de Privacidade acabou de ser atualizado. Confira e marque de novo."); }
     else { setErro(ERRO_LOGIN); setSenha(""); setEtapa("login"); }
   };
 
@@ -97,7 +124,7 @@ export default function ColaboradorLogin() {
     <>
       <TopBar titulo="Acesso do colaborador" />
       <main className="js-auth">
-        <div className={`js-card js-auth__card${etapa === "primeiro" ? " js-auth__card--largo" : ""}`}>
+        <div className={`js-card js-auth__card${etapa === "primeiro" || etapa === "aviso" || (etapa === "trocar" && avisoNaTroca) ? " js-auth__card--largo" : ""}`}>
           {etapa === "login" ? (
             <>
               <h1 className="js-h1">Acesso do colaborador</h1>
@@ -112,11 +139,25 @@ export default function ColaboradorLogin() {
                 <button type="button" className="js-link" onClick={() => { setErro(""); setEtapa("primeiro"); }}>Primeiro acesso? Crie sua senha</button>
               </p>
             </>
+          ) : etapa === "aviso" ? (
+            <>
+              <h1 className="js-h1">O Aviso de Privacidade mudou</h1>
+              <p className="js-sub">Antes de entrar, confira o resumo e confirme a leitura da versão {versaoPedida}.</p>
+              <form className="js-form" onSubmit={aceitarAviso} noValidate>
+                <CaixaAviso titulo={`Aviso de Privacidade, versão ${versaoPedida}: em resumo`} ciente={ciente} onCiente={marcarCiente} />
+                <Erro>{erro}</Erro>
+                <button type="submit" className="js-btn js-btn--block" disabled={enviando}>{enviando ? "Entrando..." : "Continuar"}</button>
+              </form>
+              <p className="js-auth__alt">
+                <button type="button" className="js-link" onClick={() => { setEtapa("login"); setSenha(""); setErro(""); }}>Voltar para o login</button>
+              </p>
+            </>
           ) : etapa === "trocar" ? (
             <>
               <h1 className="js-h1">Crie uma nova senha</h1>
               <p className="js-sub">Você entrou com uma senha temporária. Crie a sua para continuar.</p>
               <form className="js-form" onSubmit={trocarSenha} noValidate>
+                {avisoNaTroca && <CaixaAviso titulo="Aviso de Privacidade: em resumo" ciente={ciente} onCiente={marcarCiente} />}
                 <Campo label="Nova senha" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} dica="Mínimo de 8 caracteres." required />
                 <Campo label="Confirme a senha" type="password" autoComplete="new-password" value={confirma} onChange={(e) => setConfirma(e.target.value)} required />
                 <Erro>{erro}</Erro>
@@ -128,19 +169,7 @@ export default function ColaboradorLogin() {
               <h1 className="js-h1">Primeiro acesso</h1>
               <p className="js-sub">Leia o resumo do Aviso de Privacidade, confirme seu CPF e sua data de admissão e crie uma senha.</p>
               <form className="js-form" onSubmit={criarSenha} noValidate>
-                <section className="js-aviso" aria-labelledby="js-aviso-titulo">
-                  <h2 id="js-aviso-titulo" className="js-aviso__titulo">Aviso de Privacidade: em resumo</h2>
-                  <ul className="js-aviso__lista">
-                    {AVISO_PRIVACIDADE_RESUMO.map((item) => <li key={item}>{item}</li>)}
-                  </ul>
-                  <Link href={ROUTES.jobsPrivacidade} className="js-link" target="_blank" rel="noopener">
-                    Ler o aviso completo<span className="sr-only"> (abre em nova aba)</span>
-                  </Link>
-                  <label className="js-aviso__check">
-                    <input type="checkbox" checked={ciente} onChange={(e) => { setCiente(e.target.checked); if (e.target.checked && erro === ERRO_AVISO) setErro(""); }} required aria-required="true" />
-                    <span>Li e entendi o Aviso de Privacidade</span>
-                  </label>
-                </section>
+                <CaixaAviso titulo="Aviso de Privacidade: em resumo" ciente={ciente} onCiente={marcarCiente} />
                 <Campo label="CPF" inputMode="numeric" autoComplete="username" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} required />
                 <Campo label="Data de admissão" type="date" value={admissao} onChange={(e) => setAdmissao(e.target.value)} required />
                 <Campo label="Nova senha" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} dica="Mínimo de 8 caracteres." required />

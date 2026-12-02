@@ -16,6 +16,7 @@ export const METODOS = [
   "listarDenuncias", "abrirDenuncia", "mudarStatus", "enviarMensagemComissao", "adicionarNotaInterna",
   "minhaAvaliacao", "responderAvaliacao", "listarCiclos", "criarCiclo", "abrirCiclo", "encerrarCiclo", "participacao", "resultados",
   "resultadosLideranca", "relatorioPorUnidade",
+  "configuracoesPublicas", "configuracoes", "salvarPrivacidade", "salvarPrazosCanal", "salvarQuestionario",
   "listarAcoes", "salvarAcao", "acoesPublicadas",
   "listarVagas", "salvarVaga", "publicarVaga", "despublicarVaga", "encerrarVaga", "vagasPublicadas", "vagaPorSlug",
 ] as const satisfies readonly (keyof JobsRepo)[];

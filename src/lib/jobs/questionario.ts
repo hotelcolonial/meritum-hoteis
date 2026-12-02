@@ -1,10 +1,14 @@
 /**
- * Questionário das avaliações psicossociais e de liderança (NR-1). Editável: mudar textos, incluir ou tirar
- * perguntas e dimensões. Perguntas "negativas" (concordar é ruim) têm o cálculo invertido.
- * Os ids das perguntas ficam gravados nas respostas: ao mudar o sentido de uma pergunta, crie um id novo.
+ * Questionário das avaliações psicossociais e de liderança (NR-1). Perguntas "negativas" (concordar é ruim) têm o
+ * cálculo invertido.
+ *
+ * DIMENSOES é o questionário INICIAL (versão 1). Depois, o RH edita em Painel interno > Configurações: cada
+ * alteração cria uma nova versão, e cada ciclo guarda a versão que usou (os resultados de um ciclo são sempre
+ * calculados com a versão dele). Perguntas nunca são apagadas, só desativadas (ativa: false): os ids ficam
+ * gravados nas respostas.
  */
 
-export type PerguntaQuestionario = { id: string; texto: string; negativa?: boolean };
+export type PerguntaQuestionario = { id: string; texto: string; negativa?: boolean; ativa?: boolean };
 export type Dimensao = { id: string; nome: string; perguntas: PerguntaQuestionario[]; sobreLider?: boolean };
 
 /** Escala de 1 a 5 */
@@ -68,6 +72,16 @@ export const DIMENSOES: Dimensao[] = [
 
 export const COMENTARIO_MAX = 1000;
 export const AVISO_COMENTARIO = "Evite escrever nomes ou detalhes que identifiquem você.";
+
+/** Pergunta ativa (sem o campo, é ativa) */
+export const perguntaAtiva = (p: PerguntaQuestionario) => p.ativa !== false;
+
+/** O que o colaborador responde: só as perguntas ativas, e só as dimensões que ainda têm alguma */
+export const questionarioAtivo = (dims: Dimensao[]): Dimensao[] =>
+  dims.map((d) => ({ ...d, perguntas: d.perguntas.filter(perguntaAtiva) })).filter((d) => d.perguntas.length > 0);
+
+/** Todas as perguntas de um questionário, com a dimensão */
+export const perguntasDe = (dims: Dimensao[]) => dims.flatMap((d) => d.perguntas.map((p) => ({ ...p, dimensaoId: d.id })));
 
 export const PERGUNTAS = DIMENSOES.flatMap((d) => d.perguntas.map((p) => ({ ...p, dimensaoId: d.id })));
 export const PERGUNTA_POR_ID = new Map(PERGUNTAS.map((p) => [p.id, p]));

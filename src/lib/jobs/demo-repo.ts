@@ -9,9 +9,12 @@ import {
   calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarProtocolo, gerarSenhaAcompanhamento, hoje,
   normalizarProtocolo, normalizarSenha, somarDias,
 } from "./denuncia-regras";
-import { AVISO_PRIVACIDADE_VERSAO } from "./privacidade";
 import { MIN_RESPOSTAS, contarRespondentes, notasPorDimensao, resultadoDoRecorte } from "./avaliacao-regras";
-import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "./questionario";
+import {
+  CONFIG_INICIAL, ERRO_CICLO_ABERTO, QUESTIONARIO_INICIAL, mudancasCanal, mudancasPrivacidade, proximaVersaoAviso, validarCanal,
+  validarPrivacidade, validarQuestionario, type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
+} from "./configuracoes";
+import { COMENTARIO_MAX, NOME_DIMENSAO, perguntasDe, questionarioAtivo, type Dimensao } from "./questionario";
 import {
   ACOES_SEED, AUDITORIA_SEED, COLABORADORES, seedAvaliacoes, seedVagas, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
   SETORES, UNIDADES,
@@ -29,7 +32,7 @@ import {
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "5";
+const VERSAO = "6";
 
 const K = {
   versao: P + "versao",
@@ -53,6 +56,10 @@ const K = {
   comentarios: P + "comentarios",
   acoes: P + "acoes",
   vagas: P + "vagas",
+  /** Configurações do RH, versões do questionário e histórico de alterações */
+  config: P + "configuracoes",
+  questionario: P + "questionario_versoes",
+  configHistorico: P + "configuracoes_historico",
   sessaoColab: P + "sessao_colaborador",
   sessaoInterna: P + "sessao_interna",
 };
@@ -127,6 +134,10 @@ function carregarSeed() {
   gravar(K.comentarios, av.comentarios);
   gravar(K.acoes, ACOES_SEED);
   gravar(K.vagas, seedVagas(agora));
+  gravar(K.config, CONFIG_INICIAL);
+  gravar(K.questionario, [{ versao: 1, dimensoes: QUESTIONARIO_INICIAL, criadaEm: momento(90) }] satisfies QuestionarioVersao[]);
+  gravar(K.configHistorico, []);
+  apagar(K.avisos);
   gravar(K.versao, VERSAO);
 }
 
@@ -203,7 +214,7 @@ function paraPublica(d: Denuncia): DenunciaPublica {
 function paraResumo(d: Denuncia): DenunciaResumo {
   return {
     id: d.id, protocolo: d.protocolo, categoria: d.categoria, unidade: nomeUnidade(d.unidadeId), setor: nomeSetor(d.setorId),
-    status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, primeiroRetornoEm: d.primeiroRetornoEm, prazos: calcularPrazos(d),
+    status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, primeiroRetornoEm: d.primeiroRetornoEm, prazos: calcularPrazos(d, hoje(), config()),
   };
 }
 
@@ -261,6 +272,23 @@ function novaMensagemDenunciante(d: Denuncia, texto: string): boolean {
 /* ---------- Avaliações ---------- */
 
 const ciclos = () => ler<Ciclo[]>(K.ciclos, []);
+
+/* ---------- Configurações e questionário ---------- */
+
+const config = () => ({ ...CONFIG_INICIAL, ...ler<Partial<Configuracoes>>(K.config, {}) });
+const questionarios = () => ler<QuestionarioVersao[]>(K.questionario, []);
+const questionarioAtual = (): QuestionarioVersao => questionarios().reduce<QuestionarioVersao | null>((a, q) => (!a || q.versao > a.versao ? q : a), null) ?? { versao: 1, dimensoes: QUESTIONARIO_INICIAL, criadaEm: "" };
+/** Questionário da versão do ciclo (resultados de um ciclo sempre com a versão dele) */
+const dimsDoCiclo = (c: Ciclo): Dimensao[] => questionarios().find((q) => q.versao === c.questionarioVersao)?.dimensoes ?? QUESTIONARIO_INICIAL;
+const avisos = () => ler<Record<ID, { versao: string; cienciaEm: string }>>(K.avisos, {});
+const registrarCiencia = (id: ID, versao: string) => gravar(K.avisos, { ...avisos(), [id]: { versao, cienciaEm: hoje() } });
+const SO_RH_CONFIG = { ok: false as const, erro: "Só o RH pode alterar as configurações." };
+
+function registrarConfig(secao: SecaoConfig, mudancas: Mudanca[]) {
+  const s = sessaoInterna();
+  const r: RegistroConfig = { id: novoId("cf"), em: agoraIso(), usuarioNome: s?.nome ?? "", secao, mudancas };
+  gravar(K.configHistorico, [r, ...ler<RegistroConfig[]>(K.configHistorico, [])]);
+}
 const participacoes = () => ler<Participacao[]>(K.participacoes, []);
 const respostasDo = (cicloId: ID) => ler<Resposta[]>(K.respostas, []).filter((r) => r.cicloId === cicloId);
 
@@ -330,12 +358,18 @@ function mudarVaga(id: ID, muda: (v: Vaga) => Vaga | string) {
 /* ---------- Repositório ---------- */
 
 export const demoRepo: JobsRepo = {
-  async loginColaborador(cpf, senha): Promise<LoginColaboradorResultado> {
+  async loginColaborador(cpf, senha, avisoVersao): Promise<LoginColaboradorResultado> {
     garantirSeed();
     const c = colaboradores().find((x) => x.cpf === soDigitos(cpf));
     if (!c || !c.ativo) return { ok: false, motivo: "invalido" };
     if (!c.senhaDefinida) return { ok: false, motivo: "primeiro_acesso" };
     if (ler<Record<ID, string>>(K.senhas, {})[c.id] !== hashSenha(c.id, senha)) return { ok: false, motivo: "invalido" };
+    // Aviso de Privacidade mudou desde a última ciência: a sessão só é criada com a ciência da versão atual
+    const versao = config().avisoVersao;
+    if (avisos()[c.id]?.versao !== versao) {
+      if (avisoVersao !== versao) return { ok: false, motivo: "aviso_privacidade", versao };
+      registrarCiencia(c.id, versao);
+    }
     const sessao = { colaboradorId: c.id, nome: c.nome };
     gravar(K.sessaoColab, sessao, "session");
     return { ok: true, sessao };
@@ -345,8 +379,8 @@ export const demoRepo: JobsRepo = {
     garantirSeed();
     const lista = colaboradores();
     const c = lista.find((x) => x.cpf === soDigitos(cpf));
-    if (!c || !c.ativo || c.senhaDefinida || !c.dataAdmissao || c.dataAdmissao !== dataAdmissao || senha.length < 8 || avisoVersao !== AVISO_PRIVACIDADE_VERSAO) return { ok: false };
-    gravar(K.avisos, { ...ler<Record<ID, { versao: string; cienciaEm: string }>>(K.avisos, {}), [c.id]: { versao: avisoVersao, cienciaEm: hoje() } });
+    if (!c || !c.ativo || c.senhaDefinida || !c.dataAdmissao || c.dataAdmissao !== dataAdmissao || senha.length < 8 || avisoVersao !== config().avisoVersao) return { ok: false };
+    registrarCiencia(c.id, avisoVersao);
     gravar(K.senhas, { ...ler<Record<ID, string>>(K.senhas, {}), [c.id]: hashSenha(c.id, senha) });
     gravar(K.colaboradores, lista.map((x) => (x.id === c.id ? { ...x, senhaDefinida: true } : x)));
     const sessao = { colaboradorId: c.id, nome: c.nome };
@@ -508,7 +542,7 @@ export const demoRepo: JobsRepo = {
         return { unidade: u.nome, ativos: daUnidade.length, pendentes: daUnidade.filter((c) => !c.senhaDefinida).length };
       }),
       denunciasPorStatus: Object.fromEntries((Object.keys(STATUS) as StatusDenuncia[]).map((st) => [st, minhas.filter((d) => d.status === st).length])) as Record<StatusDenuncia, number>,
-      denunciasAtrasadas: minhas.filter((d) => calcularPrazos(d).atrasada).length,
+      denunciasAtrasadas: minhas.filter((d) => calcularPrazos(d, hoje(), config()).atrasada).length,
       vagasPublicadas: podeLer() ? vagas().filter((v) => v.status === "publicada").length : 0,
       avaliacaoAberta: (() => {
         const c = podeLer() ? ciclos().find((x) => x.status === "aberto") : undefined;
@@ -520,7 +554,7 @@ export const demoRepo: JobsRepo = {
       ultimoEncerrado: (() => {
         const c = podeLer() ? ciclos().filter((x) => x.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim))[0] : undefined;
         if (!c) return null;
-        const r = resultadoDoRecorte(respostasDo(c.id));
+        const r = resultadoDoRecorte(respostasDo(c.id), dimsDoCiclo(c));
         return { titulo: c.titulo, dimensoesAlto: r.oculto ? [] : r.dimensoes.filter((d) => d.risco === "alto").map((d) => d.nome) };
       })(),
     };
@@ -662,7 +696,7 @@ export const demoRepo: JobsRepo = {
     const ciclo = ciclos().find((x) => x.status === "aberto" && x.unidadeIds.includes(c.unidadeId));
     if (!ciclo) return null;
     const p = participacoes().find((x) => x.cicloId === ciclo.id && x.colaboradorId === c.id);
-    return { ciclo: { id: ciclo.id, titulo: ciclo.titulo, fim: ciclo.fim }, respondidaEm: p?.data ?? null };
+    return { ciclo: { id: ciclo.id, titulo: ciclo.titulo, fim: ciclo.fim }, respondidaEm: p?.data ?? null, dimensoes: questionarioAtivo(dimsDoCiclo(ciclo)) };
   },
 
   async responderAvaliacao(cicloId, respostas, comentario) {
@@ -673,14 +707,16 @@ export const demoRepo: JobsRepo = {
     const ciclo = ciclos().find((x) => x.id === cicloId);
     if (!ciclo || ciclo.status !== "aberto" || !ciclo.unidadeIds.includes(c.unidadeId)) return { ok: false, erro: "Esta avaliação não está aberta para você." };
     if (participacoes().some((x) => x.cicloId === cicloId && x.colaboradorId === c.id)) return { ok: false, erro: "Você já respondeu esta avaliação." };
-    if (PERGUNTAS.some((p) => ![1, 2, 3, 4, 5].includes(respostas[p.id]))) return { ok: false, erro: "Responda todas as perguntas." };
+    // Só as perguntas ativas na versão do questionário do ciclo
+    const perguntas = perguntasDe(questionarioAtivo(dimsDoCiclo(ciclo)));
+    if (perguntas.some((p) => ![1, 2, 3, 4, 5].includes(respostas[p.id]))) return { ok: false, erro: "Responda todas as perguntas." };
     const texto = comentario.trim().slice(0, COMENTARIO_MAX);
     const data = hoje();
     // 1) Participação: só QUE a pessoa respondeu
     gravar(K.participacoes, [...participacoes(), { cicloId, colaboradorId: c.id, data }]);
     // 2) Respostas: sem colaboradorId e sem data (só o ciclo), com líder, unidade e setor para os recortes
     const base = { cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId };
-    gravar(K.respostas, [...ler<Resposta[]>(K.respostas, []), ...PERGUNTAS.map((p): Resposta => ({ ...base, id: novoId("rs"), perguntaId: p.id, valor: respostas[p.id] }))]);
+    gravar(K.respostas, [...ler<Resposta[]>(K.respostas, []), ...perguntas.map((p): Resposta => ({ ...base, id: novoId("rs"), perguntaId: p.id, valor: respostas[p.id] }))]);
     // 3) Comentário: lista separada, sem colaboradorId e sem data
     if (texto) gravar(K.comentarios, [...ler<ComentarioAvaliacao[]>(K.comentarios, []), { id: novoId("cm"), cicloId, liderId: c.liderId, unidadeId: c.unidadeId, setorId: c.setorId, texto }]);
     return { ok: true, valor: { data } };
@@ -700,7 +736,7 @@ export const demoRepo: JobsRepo = {
     const unidades = ler<Unidade[]>(K.unidades, []).map((u) => u.id);
     const unidadeIds = dados.unidadeIds.filter((u) => unidades.includes(u));
     if (!unidadeIds.length) return { ok: false, erro: "Escolha ao menos uma unidade." };
-    const ciclo: Ciclo = { id: novoId("ci"), titulo, inicio: dados.inicio, fim: dados.fim, unidadeIds, status: "rascunho" };
+    const ciclo: Ciclo = { id: novoId("ci"), titulo, inicio: dados.inicio, fim: dados.fim, unidadeIds, status: "rascunho", questionarioVersao: questionarioAtual().versao };
     gravar(K.ciclos, [...ciclos(), ciclo]);
     return { ok: true, valor: ciclo };
   },
@@ -709,7 +745,8 @@ export const demoRepo: JobsRepo = {
     return mudarCiclo(id, (c) => {
       if (c.status !== "rascunho") return "Só um ciclo em rascunho pode ser aberto.";
       if (ciclos().some((x) => x.status === "aberto")) return "Já existe um ciclo aberto. Encerre-o antes de abrir outro.";
-      return { ...c, status: "aberto" };
+      // Fixa a versão do questionário em uso (não muda enquanto o ciclo estiver aberto)
+      return { ...c, status: "aberto", questionarioVersao: questionarioAtual().versao };
     });
   },
 
@@ -737,11 +774,12 @@ export const demoRepo: JobsRepo = {
     garantirSeed();
     const c = ciclos().find((x) => x.id === filtro.cicloId);
     if (!podeLer() || !c) return { oculto: true };
-    const atual = resultadoDoRecorte(noRecorte(respostasDo(c.id), filtro));
+    const atual = resultadoDoRecorte(noRecorte(respostasDo(c.id), filtro), dimsDoCiclo(c));
     // Anonimato: abaixo de 5 respondentes não sai nenhum número (nem comentário)
     if (atual.oculto) return { oculto: true };
     const ant = cicloAnterior(c);
-    const anterior = ant ? resultadoDoRecorte(noRecorte(respostasDo(ant.id), filtro)) : null;
+    // O ciclo anterior com a versão DELE (pergunta que mudou de sentido continua calculada certo)
+    const anterior = ant ? resultadoDoRecorte(noRecorte(respostasDo(ant.id), filtro), dimsDoCiclo(ant)) : null;
     const notaAnterior = (id: string) => (anterior && !anterior.oculto ? anterior.dimensoes.find((d) => d.id === id)?.nota ?? null : null);
     const comentarios = noRecorte(ler<ComentarioAvaliacao[]>(K.comentarios, []).filter((x) => x.cicloId === c.id), filtro).map((x) => x.texto);
     return {
@@ -755,7 +793,9 @@ export const demoRepo: JobsRepo = {
 
   async resultadosLideranca(cicloId, unidadeId) {
     garantirSeed();
-    if (!podeLer()) return { linhas: [], haOcultos: false };
+    const ciclo = ciclos().find((x) => x.id === cicloId);
+    if (!podeLer() || !ciclo) return { linhas: [], haOcultos: false };
+    const dims = dimsDoCiclo(ciclo);
     const resp = noRecorte(respostasDo(cicloId), { unidadeId });
     const linhas = [];
     let haOcultos = false;
@@ -763,7 +803,7 @@ export const demoRepo: JobsRepo = {
       const doLider = resp.filter((r) => r.liderId === l.id);
       if (!doLider.length) continue;
       if (contarRespondentes(doLider) < MIN_RESPOSTAS) { haOcultos = true; continue; }
-      const lid = notasPorDimensao(doLider.filter((r) => r.perguntaId.startsWith("lideranca_")))[0];
+      const lid = notasPorDimensao(doLider, dims.filter((d) => d.sobreLider))[0];
       if (lid) linhas.push({ lider: l.nome, nota: lid.nota, risco: lid.risco });
     }
     return { linhas: linhas.sort((a, b) => a.nota - b.nota), haOcultos };
@@ -771,13 +811,72 @@ export const demoRepo: JobsRepo = {
 
   async relatorioPorUnidade(cicloId) {
     garantirSeed();
-    if (!podeLer()) return [];
+    const ciclo = ciclos().find((x) => x.id === cicloId);
+    if (!podeLer() || !ciclo) return [];
     const resp = respostasDo(cicloId);
     const recortes = [{ id: undefined as ID | undefined, nome: "Todas as unidades" }, ...ler<Unidade[]>(K.unidades, []).map((u) => ({ id: u.id as ID | undefined, nome: u.nome }))];
     return recortes.map(({ id, nome }) => {
-      const r = resultadoDoRecorte(noRecorte(resp, { unidadeId: id }));
+      const r = resultadoDoRecorte(noRecorte(resp, { unidadeId: id }), dimsDoCiclo(ciclo));
       return r.oculto ? { unidade: nome, oculto: true, dimensoes: [] } : { unidade: nome, oculto: false, dimensoes: r.dimensoes.map(({ nome: n, nota, risco }) => ({ nome: n, nota, risco })) };
     });
+  },
+
+  async configuracoesPublicas() {
+    garantirSeed();
+    return config();
+  },
+
+  async configuracoes() {
+    garantirSeed();
+    if (!podeLer()) return null;
+    return {
+      config: config(),
+      questionario: questionarioAtual(),
+      cicloAberto: ciclos().find((c) => c.status === "aberto")?.titulo ?? null,
+      historico: ler<RegistroConfig[]>(K.configHistorico, []),
+    };
+  },
+
+  async salvarPrivacidade(dados) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH_CONFIG;
+    const v = validarPrivacidade(dados);
+    if (!v.ok) return v;
+    const atual = config();
+    const mudancas = mudancasPrivacidade(atual, v.valor);
+    if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+    // Encarregado ou prazos de guarda mudaram: nova versão do aviso (nova ciência no próximo acesso)
+    const nova = { ...atual, ...v.valor, avisoVersao: proximaVersaoAviso(atual.avisoVersao), avisoVersaoEm: hoje() };
+    gravar(K.config, nova);
+    registrarConfig("privacidade", [...mudancas, { campo: "Versão do Aviso de Privacidade", de: atual.avisoVersao, para: nova.avisoVersao }]);
+    return { ok: true, valor: nova };
+  },
+
+  async salvarPrazosCanal(dados) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH_CONFIG;
+    const v = validarCanal(dados);
+    if (!v.ok) return v;
+    const atual = config();
+    const mudancas = mudancasCanal(atual, v.valor);
+    if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+    const nova = { ...atual, ...v.valor };
+    gravar(K.config, nova);
+    registrarConfig("canal", mudancas);
+    return { ok: true, valor: nova };
+  },
+
+  async salvarQuestionario(dimensoes) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH_CONFIG;
+    if (ciclos().some((c) => c.status === "aberto")) return { ok: false, erro: ERRO_CICLO_ABERTO };
+    const atual = questionarioAtual();
+    const v = validarQuestionario(dimensoes, atual.dimensoes);
+    if (!v.ok) return v;
+    const nova: QuestionarioVersao = { versao: atual.versao + 1, dimensoes: v.valor.dimensoes, criadaEm: agoraIso() };
+    gravar(K.questionario, [...questionarios(), nova]);
+    registrarConfig("questionario", [...v.valor.mudancas, { campo: "Versão do questionário", de: String(atual.versao), para: String(nova.versao) }]);
+    return { ok: true, valor: nova };
   },
 
   async listarAcoes() {

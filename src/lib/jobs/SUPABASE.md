@@ -47,11 +47,26 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 - Senha temporária (`troca_senha`): gerada pelo RH ("Redefinir senha" na lista de colaboradores) ou pelo script de
   admin. O login devolve `trocar_senha`/`trocarSenha` e só cria a sessão depois da troca. Redefinir derruba as
   sessões abertas da pessoa.
-- **Aviso de Privacidade** (`/jobs/privacidade`): o primeiro acesso só cria a senha com a ciência da versão atual
-  (`AVISO_PRIVACIDADE_VERSAO` em `privacidade.ts`) e grava no cadastro `aviso_privacidade_versao` e
-  `aviso_privacidade_ciencia_em` (só a data). Ao mudar o texto do aviso, subir a versão.
+- **Aviso de Privacidade** (`/jobs/privacidade`): a versão em vigor fica em `configuracoes.aviso_versao`. O primeiro
+  acesso só cria a senha com a ciência dessa versão e grava no cadastro `aviso_privacidade_versao` e
+  `aviso_privacidade_ciencia_em` (só a data). Se a versão mudou desde a última ciência, o login devolve
+  `aviso_privacidade` (com a versão) e **só cria a sessão** quando o pedido traz a ciência da versão atual; na troca
+  da senha temporária, idem. Ao mudar o texto fixo do aviso, subir a versão.
 - Primeiro usuário interno: `npm run jobs:criar-admin` (pergunta nome, e-mail e papel; mostra a senha temporária uma
   vez). Não criar usuários de teste no banco real.
+
+## Configurações do RH (painel interno > Configurações)
+
+- Tabelas `configuracoes` (uma linha, `id = 1`), `questionario_versoes` e `configuracoes_historico`: RLS sem
+  policies; o `service_role` só lê. Escrita só por `configuracoes_salvar` e `questionario_salvar`, que conferem que
+  o usuário é do RH e ativo e gravam o histórico (quem, quando, o que mudou) na mesma transação. A Diretoria só vê.
+- **Privacidade** (encarregado, e-mail, guarda do cadastro e de avaliações/denúncias, em anos): aparecem no Aviso de
+  Privacidade. Qualquer mudança sobe a versão do aviso (1.0 → 1.1 → 1.2...) e todos dão ciência de novo no próximo
+  acesso.
+- **Canal de Ética**: prazos do primeiro retorno e da conclusão (dias), usados no indicador "Atrasada".
+- **Questionário**: cada alteração cria uma versão nova em `questionario_versoes` (perguntas não são excluídas, só
+  desativadas; dimensões fixas). Bloqueado no banco enquanto houver ciclo aberto (`ciclo_aberto`). Cada ciclo guarda
+  `questionario_versao` ao abrir, e os resultados são calculados com a versão do ciclo.
 
 ## Avaliações (anonimato)
 
@@ -100,4 +115,5 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 - `npm run test:supabase`: o caminho completo (repositório HTTP → rota → Supabase real), com admin criado pelo script,
   colaborador, primeiro acesso, bloqueio, denúncias, ciclo com 5 respostas, vagas e ações. Também testa a API pública
   com `SUPABASE_ANON_KEY` e os papéis `anon`/`authenticated` direto no banco. Usa nomes `TESTE <marca>` e e-mails
-  `@teste.invalid`; no fim apaga tudo o que criou e confere que cada tabela voltou à contagem do início.
+  `@teste.invalid`; no fim apaga tudo o que criou, devolve as Configurações aos valores de antes e confere que cada
+  tabela voltou à contagem do início.

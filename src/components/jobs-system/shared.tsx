@@ -7,7 +7,10 @@ import Logo from "../Logo";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
 import { localePath } from "@/i18n/config";
 import { useLocale } from "@/i18n/LocaleProvider";
-import { jobsModoDemo } from "@/lib/jobs";
+import { getRepo, jobsModoDemo } from "@/lib/jobs";
+import type { Configuracoes } from "@/lib/jobs/configuracoes";
+import { AVISO_PRIVACIDADE_RESUMO } from "@/lib/jobs/privacidade";
+import { ROUTES } from "@/lib/site";
 
 const ROUTES_JOBS = "/jobs";
 
@@ -131,6 +134,37 @@ export function CampoSelect({ label, opcional, dica, opcoes, vazio, ...props }: 
 
 export function Erro({ children }: { children: ReactNode }) {
   return children ? <p className="js-error" role="alert">{children}</p> : null;
+}
+
+/** Configurações públicas (encarregado, prazos, versão do Aviso de Privacidade); null enquanto carrega */
+export function useConfigPublica(): Configuracoes | null {
+  const [c, setC] = useState<Configuracoes | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    getRepo().configuracoesPublicas().then((r) => { if (vivo) setC(r); }).catch(() => {});
+    return () => { vivo = false; };
+  }, []);
+  return c;
+}
+
+/** Resumo do Aviso de Privacidade, link para o texto completo e a caixa obrigatória "Li e entendi" */
+export function CaixaAviso({ titulo, ciente, onCiente }: { titulo: string; ciente: boolean; onCiente: (v: boolean) => void }) {
+  const id = useId();
+  return (
+    <section className="js-aviso" aria-labelledby={id}>
+      <h2 id={id} className="js-aviso__titulo">{titulo}</h2>
+      <ul className="js-aviso__lista">
+        {AVISO_PRIVACIDADE_RESUMO.map((item) => <li key={item}>{item}</li>)}
+      </ul>
+      <Link href={ROUTES.jobsPrivacidade} className="js-link" target="_blank" rel="noopener">
+        Ler o aviso completo<span className="sr-only"> (abre em nova aba)</span>
+      </Link>
+      <label className="js-aviso__check">
+        <input type="checkbox" checked={ciente} onChange={(e) => onCiente(e.target.checked)} required aria-required="true" />
+        <span>Li e entendi o Aviso de Privacidade</span>
+      </label>
+    </section>
+  );
 }
 
 export function Carregando() {

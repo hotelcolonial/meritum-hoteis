@@ -259,8 +259,8 @@ const COMENTARIOS_SEED: { colaboradorId: string; texto: string }[] = [
 export function seedAvaliacoes(agora = hoje()) {
   const dia = (n: number) => somarDias(agora, n);
   const ciclos: Ciclo[] = [
-    { id: "ci_2026_2", titulo: "2026 · 2º semestre", inicio: dia(-80), fim: dia(-50), unidadeIds: ["un_colonial", "un_pousada"], status: "encerrado" },
-    { id: "ci_2027_1", titulo: "2027 · 1º semestre", inicio: dia(-5), fim: dia(25), unidadeIds: ["un_colonial", "un_pousada"], status: "aberto" },
+    { id: "ci_2026_2", titulo: "2026 · 2º semestre", inicio: dia(-80), fim: dia(-50), unidadeIds: ["un_colonial", "un_pousada"], status: "encerrado", questionarioVersao: 1 },
+    { id: "ci_2027_1", titulo: "2027 · 1º semestre", inicio: dia(-5), fim: dia(25), unidadeIds: ["un_colonial", "un_pousada"], status: "aberto", questionarioVersao: 1 },
   ];
   const participacoes: Participacao[] = [];
   const respostas: Resposta[] = [];

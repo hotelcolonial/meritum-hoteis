@@ -8,6 +8,8 @@
  * - Denuncia anônima não guarda nenhum dado de quem enviou; a identificada guarda colaboradorId só por escolha da pessoa.
  */
 
+import type { Dimensao } from "./questionario";
+
 export type ID = string;
 /** Data sem hora, no formato AAAA-MM-DD */
 export type Data = string;
@@ -112,9 +114,9 @@ type DenunciaBase = {
   historico: { status: StatusDenuncia; data: Data }[];
   /** Só a data, sem hora */
   criadaEm: Data;
-  /** Primeira ação da comissão (mudança de status ou mensagem): prazo de 7 dias */
+  /** Primeira ação da comissão (mudança de status ou mensagem): prazo do primeiro retorno (Configurações) */
   primeiroRetornoEm: Data | null;
-  /** Concluída ou arquivada: prazo de 30 dias */
+  /** Concluída ou arquivada: prazo de conclusão (Configurações) */
   encerradaEm: Data | null;
   /** Mostrada ao denunciante quando concluída */
   respostaFinal: string | null;
@@ -151,7 +153,11 @@ export type EventoAuditoria = {
 /* ---------- Avaliações (NR-1) ---------- */
 
 /** Ciclo de avaliação: rascunho (criado), aberto (recebendo respostas) e encerrado */
-export type Ciclo = { id: ID; titulo: string; inicio: Data; fim: Data; unidadeIds: ID[]; status: "rascunho" | "aberto" | "encerrado" };
+export type Ciclo = {
+  id: ID; titulo: string; inicio: Data; fim: Data; unidadeIds: ID[]; status: "rascunho" | "aberto" | "encerrado";
+  /** Versão do questionário usada (fixada ao abrir o ciclo): os resultados do ciclo são calculados com ela */
+  questionarioVersao: number;
+};
 
 /** Só registra QUE a pessoa respondeu o ciclo (para não responder duas vezes). Nunca ligada às respostas. */
 export type Participacao = { cicloId: ID; colaboradorId: ID; data: Data };
@@ -216,7 +222,12 @@ export type Resumo = {
 };
 
 /** Avaliação do colaborador logado no ciclo aberto */
-export type MinhaAvaliacao = { ciclo: { id: ID; titulo: string; fim: Data }; respondidaEm: Data | null };
+export type MinhaAvaliacao = {
+  ciclo: { id: ID; titulo: string; fim: Data };
+  respondidaEm: Data | null;
+  /** Questionário do ciclo, só com as perguntas ativas */
+  dimensoes: Dimensao[];
+};
 
 /** Participação por unidade (nunca por setor ou líder, para não expor quem faltou) */
 export type ParticipacaoUnidade = { unidade: string; respondentes: number; elegiveis: number; percentual: number };
@@ -254,7 +265,7 @@ export type NovaDenuncia = {
   destino: Destino;
 };
 
-/** Prazos: primeiro retorno em até 7 dias e conclusão em até 30 dias */
+/** Prazos do primeiro retorno e da conclusão (dias definidos em Configurações; iniciais: 7 e 30) */
 export type Prazos = { retornoAte: Data; conclusaoAte: Data; atrasada: boolean; motivo: string | null };
 
 /** O que o denunciante vê (sem notas internas, sem auditoria, sem destino interno de trabalho) */

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CampoTexto, Erro, dataBr } from "./shared";
 import { getRepo, type MinhaAvaliacao } from "@/lib/jobs";
-import { AVISO_COMENTARIO, COMENTARIO_MAX, DIMENSOES, ESCALA } from "@/lib/jobs/questionario";
+import { AVISO_COMENTARIO, COMENTARIO_MAX, ESCALA } from "@/lib/jobs/questionario";
 
 type Rascunho = { etapa: number; respostas: Record<string, number>; comentario: string };
 
@@ -28,12 +28,10 @@ function apagarRascunho(cicloId: string) {
   } catch {}
 }
 
-const TOTAL = DIMENSOES.length + 1; // dimensões + comentário
-
 /** Questionário: introdução, uma dimensão por etapa, comentário opcional e envio */
 export default function AvaliacaoResponder({ avaliacao, onEnviada, onCancelar }: { avaliacao: MinhaAvaliacao; onEnviada: () => void; onCancelar: () => void }) {
   const cicloId = avaliacao.ciclo.id;
-  // etapa 0 = introdução; 1..8 = dimensões; 9 = comentário
+  // etapa 0 = introdução; 1..n = dimensões; n + 1 = comentário
   // Retoma o rascunho da aba, se houver (por exemplo, depois de recarregar a página)
   const [r, setR] = useState<Rascunho>(() => lerRascunho(cicloId) ?? { etapa: 0, respostas: {}, comentario: "" });
   const [erro, setErro] = useState("");
@@ -42,7 +40,10 @@ export default function AvaliacaoResponder({ avaliacao, onEnviada, onCancelar }:
   const atualizar = (novo: Rascunho) => { setR(novo); gravarRascunho(cicloId, novo); };
   const irPara = (etapa: number) => { setErro(""); atualizar({ ...r, etapa }); window.scrollTo({ top: 0 }); };
 
-  const dim = r.etapa >= 1 && r.etapa <= DIMENSOES.length ? DIMENSOES[r.etapa - 1] : null;
+  // Questionário do ciclo (só perguntas ativas): uma dimensão por etapa, mais o comentário
+  const dimensoes = avaliacao.dimensoes;
+  const TOTAL = dimensoes.length + 1;
+  const dim = r.etapa >= 1 && r.etapa <= dimensoes.length ? dimensoes[r.etapa - 1] : null;
 
   const continuar = () => {
     if (dim && dim.perguntas.some((p) => !r.respostas[p.id])) { setErro("Responda todas as perguntas desta etapa."); return; }

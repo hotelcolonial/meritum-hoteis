@@ -11,7 +11,7 @@ Repositório **privado** `hotelcolonial/meritum-backups`, workflow `.github/work
   por um *named pipe* (em memória) entre um `pg_restore` num **Postgres 17 temporário** (service container
   `postgres:17` do próprio job) e o `age`, que cifra com a chave **pública**. O dump sem cifra nunca é gravado em
   disco nem enviado;
-- **verificação de restauração, todo dia**: no banco restaurado, confere que existem as 17 tabelas, todas com RLS,
+- **verificação de restauração, todo dia**: no banco restaurado, confere que existem as 20 tabelas, todas com RLS,
   que `unidades` e `setores` têm linhas e que o histórico de migrations veio junto. Se a restauração ou qualquer
   conferência falhar, o `.age` é apagado, **nada é enviado** e o job falha. O Postgres temporário some com o job;
 - só depois disso, guarda `meritum-AAAA-MM-DD.dump.age` como *artifact* `meritum-backup-AAAA-MM-DD`, por **30 dias**;
@@ -69,7 +69,7 @@ pg_ctl -D teste-pg -o "-p 54329" -l teste-pg.log start
 psql -h localhost -p 54329 -U postgres -c "create role anon nologin; create role authenticated nologin; create role service_role nologin bypassrls;"
 psql -h localhost -p 54329 -U postgres -c "drop schema public;"
 pg_restore -h localhost -p 54329 -U postgres -d postgres --no-owner --exit-on-error meritum.dump
-psql -h localhost -p 54329 -U postgres -c "select count(*) from pg_tables where schemaname = 'public';"   -- 17
+psql -h localhost -p 54329 -U postgres -c "select count(*) from pg_tables where schemaname = 'public';"   -- 20
 psql -h localhost -p 54329 -U postgres -c "select nome from unidades order by nome;"                       -- 2 unidades
 psql -h localhost -p 54329 -U postgres -c "select count(*) from setores;"                                  -- 5 setores
 pg_ctl -D teste-pg stop

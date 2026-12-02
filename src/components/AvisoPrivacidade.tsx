@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
-import JobsHeader from "./JobsHeader";
-import { AVISO_PRIVACIDADE_RESUMO } from "@/lib/jobs/privacidade";
+"use client";
 
-/** Trecho ainda a confirmar (no texto original, entre [colchetes]): destacado em amarelo claro */
-const P = ({ children }: { children: ReactNode }) => <mark className="jp-pendente">[{children}]</mark>;
+import { useEffect, useState, type ReactNode } from "react";
+import JobsHeader from "./JobsHeader";
+import { getRepo, jobsSistemaAtivo } from "@/lib/jobs";
+import { anos, CONFIG_INICIAL, mesAno, type Configuracoes } from "@/lib/jobs/configuracoes";
+import { AVISO_PRIVACIDADE_RESUMO } from "@/lib/jobs/privacidade";
 
 const Lista = ({ itens }: { itens: ReactNode[] }) => (
   <ul className="jp-lista">
@@ -13,17 +14,38 @@ const Lista = ({ itens }: { itens: ReactNode[] }) => (
 
 /**
  * /jobs/privacidade: Aviso de Privacidade dos Colaboradores. Só em português (também em /es e /en), noindex.
- * Ao mudar o texto, suba AVISO_PRIVACIDADE_VERSAO (src/lib/jobs/privacidade.ts) e a versão no subtítulo.
+ * Encarregado, prazos de guarda e versão vêm das Configurações do RH (com o sistema desligado, os valores iniciais).
+ * Ao mudar o texto fixo, suba a versão do aviso (nova ciência de todos no próximo acesso).
  */
 export default function AvisoPrivacidade() {
+  const [c, setC] = useState<Configuracoes | null>(jobsSistemaAtivo ? null : CONFIG_INICIAL);
+  const [falhou, setFalhou] = useState(false);
+  useEffect(() => {
+    if (!jobsSistemaAtivo) return;
+    let vivo = true;
+    getRepo().configuracoesPublicas().then((r) => { if (vivo) setC(r); }).catch(() => { if (vivo) setFalhou(true); });
+    return () => { vivo = false; };
+  }, []);
   return (
     <div className="jb jp">
       <JobsHeader />
       <span id="mn-conteudo" tabIndex={-1} />
       <main className="jp-main" lang="pt-BR">
+        {c ? <Texto c={c} /> : (
+          <div className="jp-card" role="status">
+            <p>{falhou ? "Não foi possível carregar o Aviso de Privacidade agora. Atualize a página em instantes." : "Carregando..."}</p>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Texto({ c }: { c: Configuracoes }) {
+  return (
         <article className="jp-card">
           <h1 className="jp-h1">Aviso de Privacidade dos Colaboradores</h1>
-          <p className="jp-versao">Versão 1.0, dezembro de 2026</p>
+          <p className="jp-versao">Versão {c.avisoVersao}, {mesAno(c.avisoVersaoEm)}</p>
 
           <section className="jp-resumo" aria-labelledby="jp-resumo">
             <h2 id="jp-resumo" className="jp-h2">Em resumo</h2>
@@ -37,7 +59,7 @@ export default function AvisoPrivacidade() {
               Iguaçu, PR, CEP 85853-881.
             </p>
             <p>
-              Encarregado de dados: <P>nome do encarregado</P>, pelo e-mail <P>rh@meritumhoteis.com.br</P>.
+              Encarregado de dados: {c.encarregadoNome}, pelo e-mail <a href={`mailto:${c.encarregadoEmail}`}>{c.encarregadoEmail}</a>.
             </p>
           </section>
 
@@ -89,8 +111,8 @@ export default function AvisoPrivacidade() {
             <h2 id="jp-6" className="jp-h2">6. Por quanto tempo guardamos</h2>
             <Lista
               itens={[
-                <><strong>Cadastro:</strong> enquanto você trabalhar conosco e por <P>prazo após o desligamento</P>, salvo quando a lei exigir mais tempo.</>,
-                <><strong>Resultados das avaliações e registros das denúncias:</strong> pelo prazo exigido pela legislação trabalhista e de saúde e segurança do trabalho, <P>prazo a confirmar</P>.</>,
+                <><strong>Cadastro:</strong> enquanto você trabalhar conosco e por {anos(c.guardaCadastroAnos)} após o desligamento, salvo quando a lei exigir mais tempo.</>,
+                <><strong>Resultados das avaliações e registros das denúncias:</strong> pelo prazo exigido pela legislação trabalhista e de saúde e segurança do trabalho, {anos(c.guardaAvaliacoesAnos)} após a conclusão.</>,
                 <><strong>Cópias de segurança:</strong> 30 dias.</>,
               ]}
             />
@@ -122,7 +144,5 @@ export default function AvisoPrivacidade() {
             <p>Se este aviso mudar, avisaremos no seu próximo acesso.</p>
           </section>
         </article>
-      </main>
-    </div>
   );
 }

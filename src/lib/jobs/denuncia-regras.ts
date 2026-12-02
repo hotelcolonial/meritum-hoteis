@@ -4,8 +4,11 @@
  */
 import type { Data, Prazos, StatusDenuncia } from "./types";
 
+/** Prazos iniciais; os valores em uso vêm das Configurações (Painel interno > Configurações > Canal de Ética) */
 export const PRAZO_RETORNO_DIAS = 7;
 export const PRAZO_CONCLUSAO_DIAS = 30;
+export type PrazosCanal = { prazoRetornoDias: number; prazoConclusaoDias: number };
+const PRAZOS_INICIAIS: PrazosCanal = { prazoRetornoDias: PRAZO_RETORNO_DIAS, prazoConclusaoDias: PRAZO_CONCLUSAO_DIAS };
 export const DESCRICAO_MIN = 30;
 export const DESCRICAO_MAX = 5000;
 
@@ -25,12 +28,13 @@ export function somarDias(data: Data, dias: number): Data {
 export function calcularPrazos(
   d: { criadaEm: Data; primeiroRetornoEm: Data | null; encerradaEm: Data | null; status: StatusDenuncia },
   agora: Data = hoje(),
+  { prazoRetornoDias, prazoConclusaoDias }: PrazosCanal = PRAZOS_INICIAIS,
 ): Prazos {
-  const retornoAte = somarDias(d.criadaEm, PRAZO_RETORNO_DIAS);
-  const conclusaoAte = somarDias(d.criadaEm, PRAZO_CONCLUSAO_DIAS);
+  const retornoAte = somarDias(d.criadaEm, prazoRetornoDias);
+  const conclusaoAte = somarDias(d.criadaEm, prazoConclusaoDias);
   if (ENCERRADOS.includes(d.status)) return { retornoAte, conclusaoAte, atrasada: false, motivo: null };
-  if (!d.primeiroRetornoEm && agora > retornoAte) return { retornoAte, conclusaoAte, atrasada: true, motivo: `Sem primeiro retorno há mais de ${PRAZO_RETORNO_DIAS} dias` };
-  if (agora > conclusaoAte) return { retornoAte, conclusaoAte, atrasada: true, motivo: `Mais de ${PRAZO_CONCLUSAO_DIAS} dias sem conclusão` };
+  if (!d.primeiroRetornoEm && agora > retornoAte) return { retornoAte, conclusaoAte, atrasada: true, motivo: `Sem primeiro retorno há mais de ${prazoRetornoDias} ${prazoRetornoDias === 1 ? "dia" : "dias"}` };
+  if (agora > conclusaoAte) return { retornoAte, conclusaoAte, atrasada: true, motivo: `Mais de ${prazoConclusaoDias} ${prazoConclusaoDias === 1 ? "dia" : "dias"} sem conclusão` };
   return { retornoAte, conclusaoAte, atrasada: false, motivo: null };
 }
 

@@ -6,6 +6,7 @@ import type {
   FiltroDenuncias, ID, Lider, LiderInput, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
   StatusDenuncia, Unidade,
 } from "./types";
+import type { ConfigCanal, ConfigPrivacidade, Configuracoes, DimensaoEditada, PainelConfiguracoes, QuestionarioVersao } from "./configuracoes";
 
 export type LoginColaboradorResultado =
   | { ok: true; sessao: SessaoColaborador }
@@ -13,8 +14,16 @@ export type LoginColaboradorResultado =
   | { ok: false; motivo: "invalido" }
   /** CPF ativo que ainda não criou senha: a tela vai para "Primeiro acesso" */
   | { ok: false; motivo: "primeiro_acesso" }
-  /** Senha temporária (redefinida pelo RH): a tela pede a nova senha (trocarSenhaColaborador) */
-  | { ok: false; motivo: "trocar_senha" };
+  /**
+   * Senha temporária (redefinida pelo RH): a tela pede a nova senha (trocarSenhaColaborador). avisoPendente: a
+   * pessoa ainda não deu ciência da versão atual do Aviso de Privacidade (a troca também pede a ciência).
+   */
+  | { ok: false; motivo: "trocar_senha"; avisoPendente: boolean }
+  /**
+   * Senha certa, mas o Aviso de Privacidade mudou desde a última ciência: a tela mostra o resumo e a caixa de
+   * ciência e chama loginColaborador de novo com avisoVersao. A sessão só é criada depois da ciência.
+   */
+  | { ok: false; motivo: "aviso_privacidade"; versao: string };
 
 /** Login interno: null para e-mail ou senha errados; trocarSenha quando a senha é temporária (troca obrigatória) */
 export type LoginInternoResultado = SessaoInterna | null | { trocarSenha: true };
@@ -30,17 +39,18 @@ export type Salvar<T> = { ok: true; valor: T } | { ok: false; erro: string };
  */
 export interface JobsRepo {
   /* Colaborador */
-  loginColaborador(cpf: string, senha: string): Promise<LoginColaboradorResultado>;
+  /** avisoVersao: ciência da versão atual do Aviso de Privacidade (quando o login devolveu "aviso_privacidade") */
+  loginColaborador(cpf: string, senha: string, avisoVersao?: string): Promise<LoginColaboradorResultado>;
   /**
    * Primeiro acesso: confere a data de admissão, registra a ciência do Aviso de Privacidade (avisoVersao precisa ser
-   * AVISO_PRIVACIDADE_VERSAO; grava a versão e a data no cadastro) e cria a senha. Já deixa a pessoa logada.
+   * a versão atual, Configuracoes.avisoVersao; grava a versão e a data no cadastro) e cria a senha. Já deixa a pessoa logada.
    */
   definirSenha(cpf: string, dataAdmissao: Data, senha: string, avisoVersao: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
   sessaoColaborador(): Promise<SessaoColaborador | null>;
   meuPerfil(): Promise<PerfilColaborador | null>;
   sairColaborador(): Promise<void>;
   /** Troca obrigatória da senha temporária (só no Supabase). Confere a senha atual e já deixa a pessoa logada. */
-  trocarSenhaColaborador?(cpf: string, senhaAtual: string, novaSenha: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
+  trocarSenhaColaborador?(cpf: string, senhaAtual: string, novaSenha: string, avisoVersao?: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
 
   /* Usuários internos (RH e Diretoria) */
   loginInterno(email: string, senha: string): Promise<LoginInternoResultado>;
@@ -100,6 +110,19 @@ export interface JobsRepo {
   /** Só líderes com 5 ou mais respostas */
   resultadosLideranca(cicloId: ID, unidadeId?: ID): Promise<{ linhas: LiderancaLinha[]; haOcultos: boolean }>;
   relatorioPorUnidade(cicloId: ID): Promise<RelatorioUnidade[]>;
+
+  /* Configurações (Painel interno > Configurações): só o RH altera; a Diretoria só vê. Toda alteração entra no
+     histórico (quem, quando, o que mudou). Regras em configuracoes.ts. */
+  /** Pública (sem login): encarregado, prazos e versão do Aviso de Privacidade */
+  configuracoesPublicas(): Promise<Configuracoes>;
+  /** RH e Diretoria: configurações, questionário atual, ciclo aberto e histórico; null sem sessão interna */
+  configuracoes(): Promise<PainelConfiguracoes | null>;
+  /** Só RH. Qualquer mudança sobe a versão do Aviso de Privacidade (nova ciência no próximo acesso) */
+  salvarPrivacidade(dados: ConfigPrivacidade): Promise<Salvar<Configuracoes>>;
+  /** Só RH. Prazos do primeiro retorno e da conclusão (indicador "Atrasada") */
+  salvarPrazosCanal(dados: ConfigCanal): Promise<Salvar<Configuracoes>>;
+  /** Só RH, sem ciclo aberto. Cria uma nova versão do questionário */
+  salvarQuestionario(dimensoes: DimensaoEditada[]): Promise<Salvar<QuestionarioVersao>>;
 
   /* Ações de melhoria: o RH cadastra; a Diretoria vê. As publicadas aparecem na landing /jobs. */
   listarAcoes(): Promise<Acao[]>;

@@ -87,6 +87,47 @@ describe("migrations (banco em memória)", () => {
     expect(xmins[0].n).toBe(1);
   });
 
+  it("configurações: valores iniciais, versão 1 do questionário e ciclos com a versão", async () => {
+    const c = (await q<Record<string, unknown>>("select * from configuracoes"))[0];
+    expect(c).toMatchObject({ encarregado_nome: "Setor de Recursos Humanos", encarregado_email: "rh@meritumhoteis.com.br", guarda_cadastro_anos: 5, guarda_avaliacoes_anos: 5, prazo_retorno_dias: 7, prazo_conclusao_dias: 30, aviso_versao: "1.0" });
+    const v = await q<{ versao: number; dimensoes: { perguntas: unknown[] }[] }>("select versao, dimensoes from questionario_versoes");
+    expect(v.map((x) => x.versao)).toEqual([1]);
+    expect(v[0].dimensoes.flatMap((d) => d.perguntas).length).toBe(21);
+    expect((await q<{ v: number }>("select questionario_versao as v from ciclos where id = $1", [ciclo]))[0].v).toBe(1);
+    await expect(q("insert into configuracoes (id, encarregado_nome, encarregado_email, guarda_cadastro_anos, guarda_avaliacoes_anos, prazo_retorno_dias, prazo_conclusao_dias, aviso_versao, aviso_versao_em) select 2, encarregado_nome, encarregado_email, guarda_cadastro_anos, guarda_avaliacoes_anos, prazo_retorno_dias, prazo_conclusao_dias, aviso_versao, aviso_versao_em from configuracoes")).rejects.toThrow();
+  });
+
+  it("configuracoes_salvar: só RH, sobe a versão do aviso e grava o histórico; questionario_salvar: bloqueado com ciclo aberto", async () => {
+    const rh = (await q<{ id: string }>("insert into usuarios_internos (nome, email, papel, senha_hash) values ('RH', 'rh@teste.invalid', 'rh', 'x') returning id"))[0].id;
+    const dir = (await q<{ id: string }>("insert into usuarios_internos (nome, email, papel, senha_hash) values ('Dir', 'dir@teste.invalid', 'diretoria', 'x') returning id"))[0].id;
+    const valores = JSON.stringify({ encarregado_nome: "Fulana", encarregado_email: "fulana@teste.invalid", guarda_cadastro_anos: 6, guarda_avaliacoes_anos: 5 });
+    const mud = JSON.stringify([{ campo: "Encarregado de dados", de: "Setor de Recursos Humanos", para: "Fulana" }]);
+    await expect(q("select configuracoes_salvar($1, 'privacidade', $2, $3)", [dir, valores, mud])).rejects.toThrow("sem_permissao");
+    await q("select configuracoes_salvar($1, 'privacidade', $2, $3)", [rh, valores, mud]);
+    expect((await q("select encarregado_nome, guarda_cadastro_anos, aviso_versao from configuracoes"))[0]).toEqual({ encarregado_nome: "Fulana", guarda_cadastro_anos: 6, aviso_versao: "1.1" });
+    await q("select configuracoes_salvar($1, 'canal', $2, $3)", [rh, JSON.stringify({ prazo_retorno_dias: 5, prazo_conclusao_dias: 20 }), JSON.stringify([{ campo: "x", de: "7 dias", para: "5 dias" }])]);
+    expect((await q("select prazo_retorno_dias, prazo_conclusao_dias, aviso_versao from configuracoes"))[0]).toEqual({ prazo_retorno_dias: 5, prazo_conclusao_dias: 20, aviso_versao: "1.1" });
+    // Conclusão menor que o primeiro retorno: o banco recusa
+    await expect(q("select configuracoes_salvar($1, 'canal', $2, $3)", [rh, JSON.stringify({ prazo_retorno_dias: 10, prazo_conclusao_dias: 5 }), mud])).rejects.toThrow();
+    const h = await q<{ secao: string; usuario_nome: string; mudancas: { campo: string }[] }>("select secao, usuario_nome, mudancas from configuracoes_historico order by em, secao desc");
+    expect(h.map((x) => x.secao)).toEqual(["privacidade", "canal"]);
+    expect(h[0].usuario_nome).toBe("RH");
+    expect(h[0].mudancas.map((m) => m.campo)).toEqual(["Encarregado de dados", "Versão do Aviso de Privacidade"]);
+
+    // O ciclo do teste está aberto: questionário bloqueado
+    const dims = (await q<{ d: unknown }>("select dimensoes as d from questionario_versoes where versao = 1"))[0].d;
+    await expect(q("select questionario_salvar($1, $2, $3, 1)", [rh, JSON.stringify(dims), mud])).rejects.toThrow("ciclo_aberto");
+    await q("update ciclos set status = 'encerrado' where id = $1", [ciclo]);
+    try {
+      await expect(q("select questionario_salvar($1, $2, $3, 0)", [rh, JSON.stringify(dims), mud])).rejects.toThrow("versao_mudou");
+      const v = (await q<{ v: number }>("select (questionario_salvar($1, $2, $3, 1)).versao as v", [rh, JSON.stringify(dims), mud]))[0].v;
+      expect(v).toBe(2);
+      expect((await q<{ n: number }>("select count(*)::int as n from configuracoes_historico where secao = 'questionario'"))[0].n).toBe(1);
+    } finally {
+      await q("update ciclos set status = 'aberto' where id = $1", [ciclo]);
+    }
+  });
+
   it("5 erros seguidos bloqueiam; acerto zera", async () => {
     const falhas = [];
     for (let i = 0; i < 5; i++) falhas.push((await q<{ b: boolean }>("select login_falhou('k') as b"))[0].b);
@@ -102,6 +143,9 @@ describe("migrations (banco em memória)", () => {
       for (const t of ["respostas", "comentarios", "tentativas_login"]) await expect(q(`select * from public.${t}`)).rejects.toThrow(/permission denied/);
       await expect(q("delete from public.denuncias")).rejects.toThrow(/permission denied/);
       await expect(q("update public.auditoria_denuncia set detalhe = ''")).rejects.toThrow(/permission denied/);
+      // Configurações: só leitura direta (escrita só pelas funções, com o histórico)
+      expect((await q("select 1 from public.configuracoes")).length).toBe(1);
+      for (const sql of ["update public.configuracoes set prazo_retorno_dias = 1", "insert into public.questionario_versoes (versao, dimensoes) values (99, '[1]')", "delete from public.configuracoes_historico"]) await expect(q(sql)).rejects.toThrow(/permission denied/);
       expect((await q<{ ok: boolean }>("select public.avaliacao_agregado($1) is not null as ok", [ciclo]))[0].ok).toBe(true);
     } finally {
       await db.exec("reset role");
@@ -110,7 +154,7 @@ describe("migrations (banco em memória)", () => {
 
   it("anon e authenticated: nenhuma tabela e nenhuma função", async () => {
     const tabelas = (await q<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'")).map((r) => r.t);
-    expect(tabelas.length).toBe(17);
+    expect(tabelas.length).toBe(20);
     for (const papel of ["anon", "authenticated"]) {
       await db.exec(`set role ${papel}`);
       try {

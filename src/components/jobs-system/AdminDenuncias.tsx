@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LinhaDoTempo, TAG_STATUS } from "./DenunciaView";
-import { Campo, CampoSelect, CampoTexto, Carregando, Erro, dataBr, dataHoraBr } from "./shared";
+import { Campo, CampoSelect, CampoTexto, Carregando, Erro, dataBr, dataHoraBr, useConfigPublica } from "./shared";
+import { dias } from "@/lib/jobs/configuracoes";
 import {
   CATEGORIAS, DESTINOS, STATUS, getRepo,
   type Categoria, type DenunciaDetalhe, type DenunciaResumo, type FiltroDenuncias, type SessaoInterna, type StatusDenuncia, type Unidade,
@@ -25,6 +26,7 @@ export default function AdminDenuncias({ sessao }: { sessao: SessaoInterna }) {
   const [unidades, setUnidades] = useState<Unidade[]>([]);
   const [filtro, setFiltro] = useState<FiltroDenuncias>({});
   const [aberta, setAberta] = useState<string | null>(null);
+  const config = useConfigPublica();
   const setF = <K extends keyof FiltroDenuncias>(k: K, v: string) => setFiltro((f) => ({ ...f, [k]: v || undefined }));
 
   useEffect(() => {
@@ -46,7 +48,7 @@ export default function AdminDenuncias({ sessao }: { sessao: SessaoInterna }) {
       <div className="js-pagehead">
         <div>
           <h1 className="js-h1">Denúncias</h1>
-          <p className="js-sub">Manifestações enviadas para {sessao.papel === "rh" ? "\"RH e Diretoria\" e \"Somente RH\"" : "\"RH e Diretoria\" e \"Somente Diretoria\""}. Primeiro retorno em até 7 dias e conclusão em até 30.</p>
+          <p className="js-sub">Manifestações enviadas para {sessao.papel === "rh" ? "\"RH e Diretoria\" e \"Somente RH\"" : "\"RH e Diretoria\" e \"Somente Diretoria\""}.{config && <> Primeiro retorno em até {dias(config.prazoRetornoDias)} e conclusão em até {dias(config.prazoConclusaoDias)}.</>}</p>
         </div>
       </div>
       <div className="js-card">

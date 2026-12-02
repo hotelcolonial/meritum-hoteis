@@ -13,7 +13,7 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarHttpRepo } from "../http-repo";
 import { digitosVerificadores } from "../cpf";
-import { AVISO_PRIVACIDADE_VERSAO } from "../privacidade";
+import { CONFIG_INICIAL, QUESTIONARIO_INICIAL } from "../configuracoes";
 import { PERGUNTAS } from "../questionario";
 import type { JobsRepo } from "../repo";
 import type { ID } from "../types";
@@ -28,7 +28,7 @@ const CHAVE_ANON = process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_PUBLISH
 
 const ORIGEM = "https://teste.meritum.local";
 const MARCA = `t${Date.now().toString(36)}`;
-const TABELAS = ["unidades", "setores", "lideres", "colaboradores", "usuarios_internos", "sessoes", "tentativas_login", "vagas", "denuncias", "mensagens_denuncia", "notas_denuncia", "auditoria_denuncia", "ciclos", "participacoes", "respostas", "comentarios", "acoes"];
+const TABELAS = ["unidades", "setores", "lideres", "colaboradores", "usuarios_internos", "sessoes", "tentativas_login", "vagas", "denuncias", "mensagens_denuncia", "notas_denuncia", "auditoria_denuncia", "ciclos", "participacoes", "respostas", "comentarios", "acoes", "configuracoes", "questionario_versoes", "configuracoes_historico"];
 
 /* ---------- Banco direto (só para preparar, conferir e limpar) ---------- */
 
@@ -40,6 +40,11 @@ async function contagens() {
   return r;
 }
 let inicio: Record<string, number>;
+/** Configurações e última versão do questionário antes do teste (restauradas no fim) */
+let configInicio: Record<string, unknown>;
+let questionarioInicio: number;
+/** Versão do Aviso de Privacidade em vigor no banco (os testes usam a que estiver valendo) */
+let AVISO_PRIVACIDADE_VERSAO: string;
 
 /* ---------- "Navegador": cookies por pessoa, pedidos passando pela rota ---------- */
 
@@ -109,6 +114,9 @@ beforeAll(async () => {
   banco = new pg.Client({ connectionString: process.env.SUPABASE_DB_URL, ssl: { rejectUnauthorized: false } });
   await banco.connect();
   inicio = await contagens();
+  configInicio = (await sql("select * from configuracoes where id = 1"))[0];
+  questionarioInicio = Number((await sql<{ v: number }>("select max(versao) as v from questionario_versoes"))[0].v);
+  AVISO_PRIVACIDADE_VERSAO = String(configInicio.aviso_versao);
   const un = await sql<{ id: ID; nome: string }>("select id, nome from unidades");
   pousada = un.find((u) => u.nome === "Pousada Cataratas")!.id;
   colonial = un.find((u) => u.nome === "Hotel Colonial Iguaçu")!.id;
@@ -126,10 +134,16 @@ afterAll(async () => {
   const denuncias = [...criados.denuncias, ...(await sql<{ id: ID }>("select id from denuncias where descricao like $1", [`%[${MARCA}]%`])).map((d) => d.id)];
   await sql("begin");
   try {
+    // Configurações: histórico do teste, versões criadas pelo teste e os valores de antes
+    await sql("delete from configuracoes_historico where usuario_id = any($1)", [ids(usuarios)]);
     await sql("delete from respostas where ciclo_id = any($1)", [ids(ciclos)]);
     await sql("delete from comentarios where ciclo_id = any($1)", [ids(ciclos)]);
     await sql("delete from participacoes where ciclo_id = any($1)", [ids(ciclos)]);
     await sql("delete from ciclos where id = any($1)", [ids(ciclos)]);
+    await sql("delete from questionario_versoes where versao > $1", [questionarioInicio]);
+    const c = configInicio;
+    await sql("update configuracoes set encarregado_nome = $1, encarregado_email = $2, guarda_cadastro_anos = $3, guarda_avaliacoes_anos = $4, prazo_retorno_dias = $5, prazo_conclusao_dias = $6, aviso_versao = $7, aviso_versao_em = $8 where id = 1",
+      [c.encarregado_nome, c.encarregado_email, c.guarda_cadastro_anos, c.guarda_avaliacoes_anos, c.prazo_retorno_dias, c.prazo_conclusao_dias, c.aviso_versao, c.aviso_versao_em]);
     for (const t of ["auditoria_denuncia", "notas_denuncia", "mensagens_denuncia"]) await sql(`delete from ${t} where denuncia_id = any($1)`, [ids(denuncias)]);
     await sql("delete from denuncias where id = any($1)", [ids(denuncias)]);
     await sql("delete from vagas where titulo like $1", [`TESTE ${MARCA}%`]);
@@ -343,7 +357,7 @@ describe("fluxo completo com o Supabase", () => {
     if (!r.ok) throw new Error(r.erro);
     expect(await c.repo.sessaoColaborador()).toBeNull();
     expect(await c.repo.loginColaborador(c.cpf, "senha-colab-x")).toEqual({ ok: false, motivo: "invalido" });
-    expect(await c.repo.loginColaborador(c.cpf, r.valor.senhaTemporaria)).toEqual({ ok: false, motivo: "trocar_senha" });
+    expect(await c.repo.loginColaborador(c.cpf, r.valor.senhaTemporaria)).toEqual({ ok: false, motivo: "trocar_senha", avisoPendente: false });
     expect(await c.repo.sessaoColaborador()).toBeNull();
     expect((await c.repo.trocarSenhaColaborador!(c.cpf, r.valor.senhaTemporaria, "senha-colab-nova")).ok).toBe(true);
     expect(await c.repo.sessaoColaborador()).not.toBeNull();
@@ -540,5 +554,102 @@ describe("vagas e ações com o Supabase", () => {
     if (!r.ok) throw new Error(r.erro);
     criados.acoes.push(r.valor.id);
     expect((await navegador().repo.acoesPublicadas()).find((x) => x.id === r.valor.id)).toEqual({ id: r.valor.id, titulo: a.titulo, dimensao: "Carga de trabalho", status: "planejada" });
+  });
+});
+
+describe("configurações com o Supabase", () => {
+  const privacidade = { encarregadoNome: `TESTE ${MARCA} Encarregado`, encarregadoEmail: `enc-${MARCA}@teste.invalid`, guardaCadastroAnos: 6, guardaAvaliacoesAnos: 5 };
+
+  it("valores iniciais públicos; a Diretoria vê, mas não altera", async () => {
+    const pub = await navegador().repo.configuracoesPublicas();
+    expect(pub.avisoVersao).toBe(AVISO_PRIVACIDADE_VERSAO);
+    expect(pub).toMatchObject({ encarregadoNome: configInicio.encarregado_nome, prazoRetornoDias: configInicio.prazo_retorno_dias });
+    expect(await navegador().repo.configuracoes()).toBeNull();
+    expect((await diretoria.configuracoes())?.questionario.versao).toBe(questionarioInicio);
+    expect((await diretoria.salvarPrivacidade(privacidade)).ok).toBe(false);
+    expect((await diretoria.salvarPrazosCanal({ prazoRetornoDias: 5, prazoConclusaoDias: 20 })).ok).toBe(false);
+    expect((await diretoria.salvarQuestionario(QUESTIONARIO_INICIAL.map((d) => ({ id: d.id, perguntas: d.perguntas.map((x) => ({ id: x.id, texto: x.texto, negativa: !!x.negativa, ativa: true })) })))).ok).toBe(false);
+    // O servidor não escreve direto nas tabelas (só pelas funções, com o histórico)
+    expect((await db().from("configuracoes").update({ prazo_retorno_dias: 1 }).eq("id", 1)).error).not.toBeNull();
+    void CONFIG_INICIAL;
+  });
+
+  it("privacidade: sobe a versão do aviso, histórico com quem e o que mudou, nova ciência no próximo acesso", async () => {
+    const r = await rh.salvarPrivacidade(privacidade);
+    if (!r.ok) throw new Error(r.erro);
+    const [maior, menor] = AVISO_PRIVACIDADE_VERSAO.split(".").map(Number);
+    const nova = `${maior}.${menor + 1}`;
+    expect(r.valor.avisoVersao).toBe(nova);
+    expect(r.valor.avisoVersaoEm).toBe(hojeBrasil());
+    const h = (await rh.configuracoes())!.historico[0];
+    expect(h).toMatchObject({ secao: "privacidade", usuarioNome: `TESTE ${MARCA} RH` });
+    expect(h.mudancas.at(-1)).toEqual({ campo: "Versão do Aviso de Privacidade", de: AVISO_PRIVACIDADE_VERSAO, para: nova });
+
+    const c = equipe[0];
+    await c.repo.sairColaborador();
+    expect(await c.repo.loginColaborador(c.cpf, "senha-colab-1")).toEqual({ ok: false, motivo: "aviso_privacidade", versao: nova });
+    expect(await c.repo.loginColaborador(c.cpf, "senha-colab-1", AVISO_PRIVACIDADE_VERSAO)).toEqual({ ok: false, motivo: "aviso_privacidade", versao: nova });
+    expect(await c.repo.sessaoColaborador()).toBeNull();
+    expect((await c.repo.loginColaborador(c.cpf, "senha-colab-1", nova)).ok).toBe(true);
+    const g = await sql<{ v: string; em: string }>("select aviso_privacidade_versao as v, aviso_privacidade_ciencia_em::text as em from colaboradores where id = $1", [c.id]);
+    expect(g[0]).toEqual({ v: nova, em: hojeBrasil() });
+    AVISO_PRIVACIDADE_VERSAO = nova;
+  });
+
+  it("Canal de Ética: os prazos novos valem nas denúncias", async () => {
+    expect((await rh.salvarPrazosCanal({ prazoRetornoDias: 10, prazoConclusaoDias: 5 })).ok).toBe(false);
+    const r = await rh.salvarPrazosCanal({ prazoRetornoDias: 2, prazoConclusaoDias: 3 });
+    if (!r.ok) throw new Error(r.erro);
+    const lista = await rh.listarDenuncias();
+    const minha = lista.find((d) => criados.denuncias.includes(d.id))!;
+    const mais = (d: string, n: number) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+    expect([minha.prazos.retornoAte, minha.prazos.conclusaoAte]).toEqual([mais(minha.criadaEm, 2), mais(minha.criadaEm, 3)]);
+    expect((await rh.configuracoes())!.historico[0].secao).toBe("canal");
+  });
+
+  it("questionário: bloqueado com ciclo aberto; nova versão vale só para os ciclos seguintes", async () => {
+    const atual = (await rh.configuracoes())!.questionario;
+    const edicao = atual.dimensoes.map((d) => ({ id: d.id, perguntas: d.perguntas.map((p) => ({ id: p.id as string | null, texto: p.texto, negativa: !!p.negativa, ativa: p.ativa !== false })) }));
+    edicao[0].perguntas.push({ id: null, texto: `TESTE ${MARCA} Pergunta nova`, negativa: true, ativa: true });
+
+    // O ciclo de teste (já encerrado) tem resultado: guardado para comparar depois
+    const cicloTeste = criados.ciclos[0];
+    const antes = await rh.resultados({ cicloId: cicloTeste });
+
+    const novo = await rh.criarCiclo({ titulo: `TESTE ${MARCA} Ciclo 2`, inicio: "2027-01-01", fim: "2027-12-31", unidadeIds: [pousada] });
+    if (!novo.ok) throw new Error(novo.erro);
+    criados.ciclos.push(novo.valor.id);
+    expect((await rh.abrirCiclo(novo.valor.id)).ok).toBe(true);
+    expect((await rh.configuracoes())!.cicloAberto).toBe(`TESTE ${MARCA} Ciclo 2`);
+    expect((await rh.salvarQuestionario(edicao)).ok).toBe(false);
+    // Nem chamando a função do banco direto: ciclo aberto
+    expect((await db().rpc("questionario_salvar", { p_usuario: (await sql<{ id: ID }>("select id from usuarios_internos where email = $1", [EMAIL_RH]))[0].id, p_dimensoes: atual.dimensoes, p_mudancas: [{ campo: "x", de: null, para: "y" }], p_versao_atual: atual.versao })).error?.message).toBe("ciclo_aberto");
+    expect((await rh.encerrarCiclo(novo.valor.id)).ok).toBe(true);
+
+    const r = await rh.salvarQuestionario(edicao);
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.valor.versao).toBe(atual.versao + 1);
+    const idNovo = r.valor.dimensoes[0].perguntas.at(-1)!.id;
+    expect(idNovo).toMatch(new RegExp(`^${edicao[0].id}_\\d+$`));
+    expect((await rh.configuracoes())!.historico[0].mudancas.at(-1)).toEqual({ campo: "Versão do questionário", de: String(atual.versao), para: String(r.valor.versao) });
+
+    // Ciclos anteriores: mesma versão e mesmo resultado
+    const ciclos = await rh.listarCiclos();
+    expect(ciclos.find((c) => c.id === cicloTeste)?.questionarioVersao).toBe(atual.versao);
+    expect(await rh.resultados({ cicloId: cicloTeste })).toEqual({ ...antes, comentarios: expect.any(Array) });
+
+    // Ciclo seguinte: versão nova, com a pergunta nova obrigatória
+    const terceiro = await rh.criarCiclo({ titulo: `TESTE ${MARCA} Ciclo 3`, inicio: "2028-01-01", fim: "2028-12-31", unidadeIds: [pousada] });
+    if (!terceiro.ok) throw new Error(terceiro.erro);
+    criados.ciclos.push(terceiro.valor.id);
+    const aberto = await rh.abrirCiclo(terceiro.valor.id);
+    expect(aberto.ok && aberto.valor.questionarioVersao).toBe(r.valor.versao);
+    const c = equipe[0];
+    const minha = (await c.repo.minhaAvaliacao())!;
+    const ids = minha.dimensoes.flatMap((d) => d.perguntas.map((p) => p.id));
+    expect(ids).toContain(idNovo);
+    expect((await c.repo.responderAvaliacao(minha.ciclo.id, todasCom(4), "")).ok).toBe(false);
+    expect((await c.repo.responderAvaliacao(minha.ciclo.id, Object.fromEntries(ids.map((id) => [id, 4])), "")).ok).toBe(true);
+    expect((await rh.encerrarCiclo(terceiro.valor.id)).ok).toBe(true);
   });
 });

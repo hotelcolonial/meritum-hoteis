@@ -3,7 +3,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "../LocaleLink";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
-import { Campo, CampoSelect, CampoTexto, Erro, TopBar, baixarArquivo, copiar, dataBr, useIr } from "./shared";
+import { Campo, CampoSelect, CampoTexto, Erro, TopBar, baixarArquivo, copiar, dataBr, useConfigPublica, useIr } from "./shared";
+import { dias } from "@/lib/jobs/configuracoes";
 import { CATEGORIAS, DESTINOS, getRepo, jobsModoDemo, type Categoria, type Destino, type Setor, type Unidade } from "@/lib/jobs";
 import { DESCRICAO_MAX, DESCRICAO_MIN } from "@/lib/jobs/denuncia-regras";
 import { apagarRascunho, retomarRascunho, salvarRascunho } from "@/lib/jobs/rascunho";
@@ -306,6 +307,7 @@ export default function DenunciaForm() {
 
 function Confirmacao({ recibo, linkAcompanhar }: { recibo: Recibo; linkAcompanhar: string }) {
   const [copiado, setCopiado] = useState(false);
+  const config = useConfigPublica();
   const texto = `Protocolo: ${recibo.protocolo}\nSenha de acompanhamento: ${recibo.senha}`;
   const comprovante = [
     "Canal de Ética e Segurança Psicossocial, Méritum Hotéis",
@@ -325,7 +327,7 @@ function Confirmacao({ recibo, linkAcompanhar }: { recibo: Recibo; linkAcompanha
       <div className="js-card__body js-stack">
         <div>
           <h1 className="js-h1">Manifestação enviada</h1>
-          <p className="js-sub">Recebida em {dataBr(recibo.criadaEm)}. A comissão dá o primeiro retorno em até 7 dias.</p>
+          <p className="js-sub">Recebida em {dataBr(recibo.criadaEm)}. {config && <>A comissão dá o primeiro retorno em até {dias(config.prazoRetornoDias)}.</>}</p>
         </div>
         <p className="js-info js-info--strong">
           <JobsIcon size={18}>{JOBS_ICONS.alert}</JobsIcon>

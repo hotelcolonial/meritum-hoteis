@@ -12,8 +12,11 @@ import {
   calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarSenhaAcompanhamento, normalizarProtocolo, normalizarSenha,
 } from "../denuncia-regras";
 import { notasDeMedias } from "../avaliacao-regras";
-import { AVISO_PRIVACIDADE_VERSAO } from "../privacidade";
-import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "../questionario";
+import {
+  ERRO_CICLO_ABERTO, mudancasCanal, mudancasPrivacidade, validarCanal, validarPrivacidade, validarQuestionario,
+  type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
+} from "../configuracoes";
+import { COMENTARIO_MAX, NOME_DIMENSAO, perguntasDe, questionarioAtivo, type Dimensao } from "../questionario";
 import { METODOS } from "../http-repo";
 import type { JobsRepo, LoginColaboradorResultado, LoginInternoResultado, Salvar } from "../repo";
 import {
@@ -81,8 +84,20 @@ const paraVaga = (r: VagaRow): Vaga => ({
 type AcaoRow = { id: ID; titulo: string; dimensao_id: string | null; unidade_id: ID | null; responsavel: string; prazo: Data | null; status: StatusAcao; publicada: boolean };
 const paraAcao = (r: AcaoRow): Acao => ({ id: r.id, titulo: r.titulo, dimensaoId: r.dimensao_id, unidadeId: r.unidade_id, responsavel: r.responsavel, prazo: r.prazo, status: r.status, publicada: r.publicada });
 
-type CicloRow = { id: ID; titulo: string; inicio: Data; fim: Data; unidade_ids: ID[]; status: Ciclo["status"] };
-const paraCiclo = (r: CicloRow): Ciclo => ({ id: r.id, titulo: r.titulo, inicio: r.inicio, fim: r.fim, unidadeIds: r.unidade_ids, status: r.status });
+type CicloRow = { id: ID; titulo: string; inicio: Data; fim: Data; unidade_ids: ID[]; status: Ciclo["status"]; questionario_versao: number };
+const paraCiclo = (r: CicloRow): Ciclo => ({ id: r.id, titulo: r.titulo, inicio: r.inicio, fim: r.fim, unidadeIds: r.unidade_ids, status: r.status, questionarioVersao: r.questionario_versao });
+const CICLO_COLS = "id, titulo, inicio, fim, unidade_ids, status, questionario_versao";
+
+type ConfigRow = {
+  encarregado_nome: string; encarregado_email: string; guarda_cadastro_anos: number; guarda_avaliacoes_anos: number;
+  prazo_retorno_dias: number; prazo_conclusao_dias: number; aviso_versao: string; aviso_versao_em: Data;
+};
+const paraConfig = (r: ConfigRow): Configuracoes => ({
+  encarregadoNome: r.encarregado_nome, encarregadoEmail: r.encarregado_email, guardaCadastroAnos: r.guarda_cadastro_anos,
+  guardaAvaliacoesAnos: r.guarda_avaliacoes_anos, prazoRetornoDias: r.prazo_retorno_dias, prazoConclusaoDias: r.prazo_conclusao_dias,
+  avisoVersao: r.aviso_versao, avisoVersaoEm: r.aviso_versao_em,
+});
+const SO_RH_CONFIG = { ok: false as const, erro: "Só o RH pode alterar as configurações." };
 
 type DenunciaRow = {
   id: ID; protocolo: string; senha_hash: string; categoria: Categoria; unidade_id: ID | null; setor_id: ID | null; quando_data: Data | null;
@@ -188,8 +203,8 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
   /* ----- Colaboradores ----- */
   async function colabPorCpf(cpf: string) {
     if (!/^\d{11}$/.test(cpf)) return null;
-    return ok(await db().from("colaboradores").select("id, nome, ativo, senha_hash, troca_senha, data_admissao").eq("cpf", cpf).maybeSingle()) as
-      { id: ID; nome: string; ativo: boolean; senha_hash: string | null; troca_senha: boolean; data_admissao: Data | null } | null;
+    return ok(await db().from("colaboradores").select("id, nome, ativo, senha_hash, troca_senha, data_admissao, aviso_privacidade_versao").eq("cpf", cpf).maybeSingle()) as
+      { id: ID; nome: string; ativo: boolean; senha_hash: string | null; troca_senha: boolean; data_admissao: Data | null; aviso_privacidade_versao: string | null } | null;
   }
 
   async function validarColaborador(d: ColaboradorInput, outroId?: ID): Promise<string | null> {
@@ -244,7 +259,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
     return {
       id: d.id, protocolo: d.protocolo, categoria: d.categoria, unidade: await nomeUnidade(d.unidadeId), setor: await nomeSetor(d.setorId),
       status: d.status, destino: d.destino, identificacao: d.identificacao, criadaEm: d.criadaEm, primeiroRetornoEm: d.primeiroRetornoEm,
-      prazos: calcularPrazos(d, hojeBrasil()),
+      prazos: calcularPrazos(d, hojeBrasil(), await config()),
     };
   }
 
@@ -308,10 +323,10 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
   const agregado = async (cicloId: ID, f: { unidadeId?: ID | null; setorId?: ID | null; liderId?: ID | null } = {}) =>
     ok(await db().rpc("avaliacao_agregado", { p_ciclo: cicloId, p_unidade: f.unidadeId ?? null, p_setor: f.setorId ?? null, p_lider: f.liderId ?? null })) as Agregado;
 
-  const ciclos = async () => (ok(await db().from("ciclos").select("id, titulo, inicio, fim, unidade_ids, status")) as CicloRow[]).map(paraCiclo);
+  const ciclos = async () => (ok(await db().from("ciclos").select(CICLO_COLS)) as CicloRow[]).map(paraCiclo);
   const cicloPorId = async (id: unknown) => {
     const i = uid(id);
-    const r = i ? (ok(await db().from("ciclos").select("id, titulo, inicio, fim, unidade_ids, status").eq("id", i).maybeSingle()) as CicloRow | null) : null;
+    const r = i ? (ok(await db().from("ciclos").select(CICLO_COLS).eq("id", i).maybeSingle()) as CicloRow | null) : null;
     return r ? paraCiclo(r) : null;
   };
 
@@ -321,11 +336,29 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
     if (!atual) return { ok: false, erro: "Ciclo não encontrado." };
     const r = await muda(atual);
     if (typeof r === "string") return { ok: false, erro: r };
-    const res = await db().from("ciclos").update(r).eq("id", atual.id).eq("status", atual.status).select("id, titulo, inicio, fim, unidade_ids, status").maybeSingle();
+    const res = await db().from("ciclos").update(r).eq("id", atual.id).eq("status", atual.status).select(CICLO_COLS).maybeSingle();
     if (res.error?.code === "23505") return { ok: false, erro: "Já existe um ciclo aberto. Encerre-o antes de abrir outro." };
     const novo = ok(res) as CicloRow | null;
     return novo ? { ok: true, valor: paraCiclo(novo) } : { ok: false, erro: "O ciclo mudou enquanto você editava. Atualize a página." };
   }
+
+  /* ----- Configurações e questionário ----- */
+  let configCache: Configuracoes | undefined;
+  async function config(): Promise<Configuracoes> {
+    configCache ??= paraConfig(ok(await db().from("configuracoes").select("*").eq("id", 1).single()) as ConfigRow);
+    return configCache;
+  }
+  async function questionarioAtual(): Promise<QuestionarioVersao> {
+    const r = ok(await db().from("questionario_versoes").select("versao, dimensoes, criada_em").order("versao", { ascending: false }).limit(1).single()) as { versao: number; dimensoes: Dimensao[]; criada_em: string };
+    return { versao: r.versao, dimensoes: r.dimensoes, criadaEm: r.criada_em };
+  }
+  const dimsCache = new Map<number, Dimensao[]>();
+  /** Questionário de uma versão (o de cada ciclo): os resultados do ciclo são calculados com ele */
+  async function dimsDaVersao(versao: number): Promise<Dimensao[]> {
+    if (!dimsCache.has(versao)) dimsCache.set(versao, (ok(await db().from("questionario_versoes").select("dimensoes").eq("versao", versao).single()) as { dimensoes: Dimensao[] }).dimensoes);
+    return dimsCache.get(versao)!;
+  }
+  const cienciaAviso = (versao: string) => ({ aviso_privacidade_versao: versao, aviso_privacidade_ciencia_em: hojeBrasil() });
 
   /* ----- Vagas ----- */
   const VAGA_COLS = "id, slug, titulo, unidade_id, setor_id, contrato, jornada, descricao, requisitos, beneficios, email, status, criada_em, publicada_em, encerrada_em";
@@ -364,7 +397,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
   const repo: JobsRepo = {
     /* ===== Colaborador ===== */
 
-    async loginColaborador(cpfArg, senhaArg): Promise<LoginColaboradorResultado> {
+    async loginColaborador(cpfArg, senhaArg, avisoArg): Promise<LoginColaboradorResultado> {
       const cpf = soDigitos(txt(cpfArg, 20));
       const senha = txt(senhaArg, SENHA_MAX);
       const chave = chaveTentativa("cpf", cpf);
@@ -376,7 +409,14 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
         return { ok: false, motivo: "invalido" };
       }
       await acertou(chave);
-      if (c.troca_senha) return { ok: false, motivo: "trocar_senha" };
+      const versao = (await config()).avisoVersao;
+      const avisoPendente = c.aviso_privacidade_versao !== versao;
+      if (c.troca_senha) return { ok: false, motivo: "trocar_senha", avisoPendente };
+      // Aviso de Privacidade mudou desde a última ciência: a sessão só é criada com a ciência da versão atual
+      if (avisoPendente) {
+        if (avisoArg !== versao) return { ok: false, motivo: "aviso_privacidade", versao };
+        ok(await db().from("colaboradores").update(cienciaAviso(versao)).eq("id", c.id));
+      }
       await criarSessao("colaborador", c.id);
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
     },
@@ -392,11 +432,11 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
         return { ok: false };
       }
       // Sem a ciência da versão atual do Aviso de Privacidade, não cria a senha
-      if (!senhaNovaValida(senha) || avisoArg !== AVISO_PRIVACIDADE_VERSAO) return { ok: false };
+      const versao = (await config()).avisoVersao;
+      if (!senhaNovaValida(senha) || avisoArg !== versao) return { ok: false };
       // Só grava se ainda não havia senha (dois primeiros acessos ao mesmo tempo: só um vale)
       const r = ok(await db().from("colaboradores").update({
-        senha_hash: await hashSenha(senha), troca_senha: false,
-        aviso_privacidade_versao: AVISO_PRIVACIDADE_VERSAO, aviso_privacidade_ciencia_em: hojeBrasil(),
+        senha_hash: await hashSenha(senha), troca_senha: false, ...cienciaAviso(versao),
       }).eq("id", c.id).is("senha_hash", null).select("id")) as { id: ID }[];
       if (!r.length) return { ok: false };
       await acertou(chave);
@@ -404,7 +444,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
     },
 
-    async trocarSenhaColaborador(cpfArg, atualArg, novaArg) {
+    async trocarSenhaColaborador(cpfArg, atualArg, novaArg, avisoArg) {
       const cpf = soDigitos(txt(cpfArg, 20));
       const atual = txt(atualArg, SENHA_MAX);
       const nova = txt(novaArg, SENHA_MAX + 1);
@@ -416,7 +456,11 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
         return { ok: false };
       }
       if (!senhaNovaValida(nova) || nova === atual) return { ok: false };
-      ok(await db().from("colaboradores").update({ senha_hash: await hashSenha(nova), troca_senha: false }).eq("id", c.id));
+      // Com o Aviso de Privacidade pendente, a troca também exige (e registra) a ciência
+      const versao = (await config()).avisoVersao;
+      const avisoPendente = c.aviso_privacidade_versao !== versao;
+      if (avisoPendente && avisoArg !== versao) return { ok: false };
+      ok(await db().from("colaboradores").update({ senha_hash: await hashSenha(nova), troca_senha: false, ...(avisoPendente ? cienciaAviso(versao) : {}) }).eq("id", c.id));
       await acertou(chave);
       await criarSessao("colaborador", c.id);
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
@@ -611,6 +655,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       const ativos = lista.filter((c) => c.ativo);
       const minhas = ok(dens) as { status: StatusDenuncia; criada_em: Data; primeiro_retorno_em: Data | null; encerrada_em: Data | null }[];
       const hoje = hojeBrasil();
+      const prazos = await config();
 
       let avaliacaoAberta: Resumo["avaliacaoAberta"] = null;
       const aberto = todosCiclos.find((c) => c.status === "aberto");
@@ -623,7 +668,8 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       const enc = todosCiclos.filter((c) => c.status === "encerrado").sort((a, b) => b.fim.localeCompare(a.fim))[0];
       if (enc) {
         const a = await agregado(enc.id);
-        ultimoEncerrado = { titulo: enc.titulo, dimensoesAlto: a ? notasDeMedias(a.perguntas).filter((d) => d.risco === "alto").map((d) => d.nome) : [] };
+        const dims = await dimsDaVersao(enc.questionarioVersao);
+        ultimoEncerrado = { titulo: enc.titulo, dimensoesAlto: a ? notasDeMedias(a.perguntas, dims).filter((d) => d.risco === "alto").map((d) => d.nome) : [] };
       }
       return {
         colaboradoresAtivos: ativos.length,
@@ -635,7 +681,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
           return { unidade: x.nome, ativos: daUnidade.length, pendentes: daUnidade.filter((c) => !c.senha_hash).length };
         }),
         denunciasPorStatus: Object.fromEntries((Object.keys(STATUS) as StatusDenuncia[]).map((st) => [st, minhas.filter((d) => d.status === st).length])) as Record<StatusDenuncia, number>,
-        denunciasAtrasadas: minhas.filter((d) => calcularPrazos({ criadaEm: d.criada_em, primeiroRetornoEm: d.primeiro_retorno_em, encerradaEm: d.encerrada_em, status: d.status }, hoje).atrasada).length,
+        denunciasAtrasadas: minhas.filter((d) => calcularPrazos({ criadaEm: d.criada_em, primeiroRetornoEm: d.primeiro_retorno_em, encerradaEm: d.encerrada_em, status: d.status }, hoje, prazos).atrasada).length,
         avaliacaoAberta,
         vagasPublicadas: vagas.count ?? 0,
         ultimoEncerrado,
@@ -781,7 +827,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       const ciclo = (await ciclos()).find((x) => x.status === "aberto" && x.unidadeIds.includes(c.unidade_id));
       if (!ciclo) return null;
       const p = ok(await db().from("participacoes").select("data").eq("ciclo_id", ciclo.id).eq("colaborador_id", c.id).maybeSingle()) as { data: Data } | null;
-      return { ciclo: { id: ciclo.id, titulo: ciclo.titulo, fim: ciclo.fim }, respondidaEm: p?.data ?? null };
+      return { ciclo: { id: ciclo.id, titulo: ciclo.titulo, fim: ciclo.fim }, respondidaEm: p?.data ?? null, dimensoes: questionarioAtivo(await dimsDaVersao(ciclo.questionarioVersao)) };
     },
 
     async responderAvaliacao(cicloIdArg, respostasArg, comentarioArg) {
@@ -789,10 +835,13 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       if (!c) return SESSAO_EXPIRADA;
       const cicloId = uid(cicloIdArg);
       if (!cicloId) return { ok: false, erro: "Esta avaliação não está aberta para você." };
+      const ciclo = await cicloPorId(cicloId);
+      if (!ciclo) return { ok: false, erro: "Esta avaliação não está aberta para você." };
       const respostas = obj(respostasArg);
-      if (PERGUNTAS.some((p) => ![1, 2, 3, 4, 5].includes(respostas[p.id] as number))) return { ok: false, erro: "Responda todas as perguntas." };
-      // Só as perguntas do questionário (nada além disso vai para o banco)
-      const valores = Object.fromEntries(PERGUNTAS.map((p) => [p.id, respostas[p.id] as number]));
+      // Só as perguntas ativas na versão do questionário do ciclo (nada além disso vai para o banco)
+      const perguntas = perguntasDe(questionarioAtivo(await dimsDaVersao(ciclo.questionarioVersao)));
+      if (perguntas.some((p) => ![1, 2, 3, 4, 5].includes(respostas[p.id] as number))) return { ok: false, erro: "Responda todas as perguntas." };
+      const valores = Object.fromEntries(perguntas.map((p) => [p.id, respostas[p.id] as number]));
       const res = await db().rpc("avaliacao_responder", { p_ciclo: cicloId, p_colaborador: c.id, p_respostas: valores, p_comentario: txt(comentarioArg, COMENTARIO_MAX).trim() });
       if (res.error) {
         const m = res.error.message;
@@ -820,7 +869,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       const pedidas = Array.isArray(dados.unidadeIds) ? dados.unidadeIds : [];
       const unidadeIds = unidades.map((u) => u.id).filter((id) => pedidas.includes(id));
       if (!unidadeIds.length) return { ok: false, erro: "Escolha ao menos uma unidade." };
-      const r = ok(await db().from("ciclos").insert({ titulo, inicio, fim, unidade_ids: unidadeIds, status: "rascunho" }).select("id, titulo, inicio, fim, unidade_ids, status").single()) as CicloRow;
+      const r = ok(await db().from("ciclos").insert({ titulo, inicio, fim, unidade_ids: unidadeIds, status: "rascunho", questionario_versao: (await questionarioAtual()).versao }).select(CICLO_COLS).single()) as CicloRow;
       return { ok: true, valor: paraCiclo(r) };
     },
 
@@ -828,7 +877,8 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       return mudarCiclo(id, async (c) => {
         if (c.status !== "rascunho") return "Só um ciclo em rascunho pode ser aberto.";
         if ((await ciclos()).some((x) => x.status === "aberto")) return "Já existe um ciclo aberto. Encerre-o antes de abrir outro.";
-        return { status: "aberto" };
+        // Fixa a versão do questionário em uso (não pode ser editado enquanto o ciclo estiver aberto)
+        return { status: "aberto", questionario_versao: (await questionarioAtual()).versao };
       });
     },
 
@@ -867,12 +917,13 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       if (!atual) return { oculto: true };
       const ant = (await ciclos()).filter((x) => x.status === "encerrado" && x.id !== c.id && x.fim < c.inicio).sort((a, b) => b.fim.localeCompare(a.fim))[0] ?? null;
       const anterior = ant ? await agregado(ant.id, recorte) : null;
-      const notasAnt = anterior ? notasDeMedias(anterior.perguntas) : [];
+      // Cada ciclo com a versão DELE do questionário (pergunta que mudou de sentido continua calculada certo)
+      const notasAnt = anterior && ant ? notasDeMedias(anterior.perguntas, await dimsDaVersao(ant.questionarioVersao)) : [];
       const comentarios = ok(await db().rpc("avaliacao_comentarios", { p_ciclo: c.id, p_unidade: recorte.unidadeId, p_setor: recorte.setorId, p_lider: recorte.liderId })) as string[];
       return {
         oculto: false,
         respondentes: atual.respondentes,
-        dimensoes: notasDeMedias(atual.perguntas).map((d) => ({ ...d, anterior: notasAnt.find((x) => x.id === d.id)?.nota ?? null })),
+        dimensoes: notasDeMedias(atual.perguntas, await dimsDaVersao(c.questionarioVersao)).map((d) => ({ ...d, anterior: notasAnt.find((x) => x.id === d.id)?.nota ?? null })),
         cicloAnterior: anterior && ant ? ant.titulo : null,
         comentarios,
       };
@@ -880,13 +931,15 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
 
     async resultadosLideranca(cicloIdArg, unidadeIdArg) {
       if (!(await interno())) return { linhas: [], haOcultos: false };
-      const cicloId = uid(cicloIdArg);
-      if (!cicloId) return { linhas: [], haOcultos: false };
+      const ciclo = await cicloPorId(cicloIdArg);
+      if (!ciclo) return { linhas: [], haOcultos: false };
+      const cicloId = ciclo.id;
+      const dimsLider = (await dimsDaVersao(ciclo.questionarioVersao)).filter((d) => d.sobreLider);
       const r = ok(await db().rpc("avaliacao_lideranca", { p_ciclo: cicloId, p_unidade: uid(unidadeIdArg) })) as { linhas: { lider_id: ID; perguntas: Record<string, number> }[]; ha_ocultos: boolean };
       const nomes = new Map((ok(await db().from("lideres").select("id, nome")) as { id: ID; nome: string }[]).map((l) => [l.id, l.nome]));
       const linhas = [];
       for (const l of r.linhas) {
-        const lid = notasDeMedias(Object.fromEntries(Object.entries(l.perguntas).filter(([k]) => k.startsWith("lideranca_"))))[0];
+        const lid = notasDeMedias(l.perguntas, dimsLider)[0];
         if (lid) linhas.push({ lider: nomes.get(l.lider_id) ?? "", nota: lid.nota, risco: lid.risco });
       }
       return { linhas: linhas.sort((a, b) => a.nota - b.nota), haOcultos: r.ha_ocultos };
@@ -894,13 +947,78 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
 
     async relatorioPorUnidade(cicloIdArg) {
       if (!(await interno())) return [];
-      const cicloId = uid(cicloIdArg);
-      if (!cicloId) return [];
+      const ciclo = await cicloPorId(cicloIdArg);
+      if (!ciclo) return [];
+      const cicloId = ciclo.id;
+      const dims = await dimsDaVersao(ciclo.questionarioVersao);
       const recortes = [{ id: null as ID | null, nome: "Todas as unidades" }, ...(await basicos()).unidades.map((u) => ({ id: u.id as ID | null, nome: u.nome }))];
       return Promise.all(recortes.map(async ({ id, nome }) => {
         const a = await agregado(cicloId, { unidadeId: id });
-        return a ? { unidade: nome, oculto: false, dimensoes: notasDeMedias(a.perguntas).map(({ nome: n, nota, risco }) => ({ nome: n, nota, risco })) } : { unidade: nome, oculto: true, dimensoes: [] };
+        return a ? { unidade: nome, oculto: false, dimensoes: notasDeMedias(a.perguntas, dims).map(({ nome: n, nota, risco }) => ({ nome: n, nota, risco })) } : { unidade: nome, oculto: true, dimensoes: [] };
       }));
+    },
+
+    /* ===== Configurações ===== */
+
+    async configuracoesPublicas() {
+      return config();
+    },
+
+    async configuracoes() {
+      if (!(await interno())) return null;
+      const [cfg, questionario, todos, hist] = await Promise.all([
+        config(), questionarioAtual(), ciclos(),
+        db().from("configuracoes_historico").select("id, em, usuario_nome, secao, mudancas").order("em", { ascending: false }).limit(200),
+      ]);
+      const historico = (ok(hist) as { id: ID; em: string; usuario_nome: string; secao: SecaoConfig; mudancas: Mudanca[] }[])
+        .map((h): RegistroConfig => ({ id: h.id, em: h.em, usuarioNome: h.usuario_nome, secao: h.secao, mudancas: h.mudancas }));
+      return { config: cfg, questionario, cicloAberto: todos.find((c) => c.status === "aberto")?.titulo ?? null, historico };
+    },
+
+    async salvarPrivacidade(dadosArg) {
+      const u = await interno();
+      if (u?.papel !== "rh") return SO_RH_CONFIG;
+      const v = validarPrivacidade(dadosArg);
+      if (!v.ok) return v;
+      const mudancas = mudancasPrivacidade(await config(), v.valor);
+      if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+      // O banco sobe a versão do Aviso de Privacidade e grava o histórico na mesma transação
+      const r = ok(await db().rpc("configuracoes_salvar", {
+        p_usuario: u.id, p_secao: "privacidade", p_mudancas: mudancas,
+        p_valores: { encarregado_nome: v.valor.encarregadoNome, encarregado_email: v.valor.encarregadoEmail, guarda_cadastro_anos: v.valor.guardaCadastroAnos, guarda_avaliacoes_anos: v.valor.guardaAvaliacoesAnos },
+      })) as ConfigRow;
+      configCache = paraConfig(r);
+      return { ok: true, valor: configCache };
+    },
+
+    async salvarPrazosCanal(dadosArg) {
+      const u = await interno();
+      if (u?.papel !== "rh") return SO_RH_CONFIG;
+      const v = validarCanal(dadosArg);
+      if (!v.ok) return v;
+      const mudancas = mudancasCanal(await config(), v.valor);
+      if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+      const r = ok(await db().rpc("configuracoes_salvar", {
+        p_usuario: u.id, p_secao: "canal", p_mudancas: mudancas,
+        p_valores: { prazo_retorno_dias: v.valor.prazoRetornoDias, prazo_conclusao_dias: v.valor.prazoConclusaoDias },
+      })) as ConfigRow;
+      configCache = paraConfig(r);
+      return { ok: true, valor: configCache };
+    },
+
+    async salvarQuestionario(dimensoesArg) {
+      const u = await interno();
+      if (u?.papel !== "rh") return SO_RH_CONFIG;
+      if ((await ciclos()).some((c) => c.status === "aberto")) return { ok: false, erro: ERRO_CICLO_ABERTO };
+      const atual = await questionarioAtual();
+      const v = validarQuestionario(dimensoesArg, atual.dimensoes);
+      if (!v.ok) return v;
+      // O banco confere de novo que não há ciclo aberto, cria a versão e grava o histórico na mesma transação
+      const res = await db().rpc("questionario_salvar", { p_usuario: u.id, p_dimensoes: v.valor.dimensoes, p_mudancas: v.valor.mudancas, p_versao_atual: atual.versao });
+      if (res.error?.message === "ciclo_aberto") return { ok: false, erro: ERRO_CICLO_ABERTO };
+      if (res.error?.message === "versao_mudou") return { ok: false, erro: "O questionário foi alterado por outra pessoa. Atualize a página." };
+      const r = ok(res) as { versao: number; criada_em: string };
+      return { ok: true, valor: { versao: r.versao, dimensoes: v.valor.dimensoes, criadaEm: r.criada_em } };
     },
 
     /* ===== Ações de melhoria ===== */
