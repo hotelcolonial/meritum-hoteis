@@ -12,6 +12,7 @@ import {
   calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarSenhaAcompanhamento, normalizarProtocolo, normalizarSenha,
 } from "../denuncia-regras";
 import { notasDeMedias } from "../avaliacao-regras";
+import { AVISO_PRIVACIDADE_VERSAO } from "../privacidade";
 import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "../questionario";
 import { METODOS } from "../http-repo";
 import type { JobsRepo, LoginColaboradorResultado, LoginInternoResultado, Salvar } from "../repo";
@@ -380,7 +381,7 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
     },
 
-    async definirSenha(cpfArg, admissaoArg, senhaArg) {
+    async definirSenha(cpfArg, admissaoArg, senhaArg, avisoArg) {
       const cpf = soDigitos(txt(cpfArg, 20));
       const senha = txt(senhaArg, SENHA_MAX + 1);
       const chave = chaveTentativa("cpf", cpf);
@@ -390,9 +391,13 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
         await falhou(chave);
         return { ok: false };
       }
-      if (!senhaNovaValida(senha)) return { ok: false };
+      // Sem a ciência da versão atual do Aviso de Privacidade, não cria a senha
+      if (!senhaNovaValida(senha) || avisoArg !== AVISO_PRIVACIDADE_VERSAO) return { ok: false };
       // Só grava se ainda não havia senha (dois primeiros acessos ao mesmo tempo: só um vale)
-      const r = ok(await db().from("colaboradores").update({ senha_hash: await hashSenha(senha), troca_senha: false }).eq("id", c.id).is("senha_hash", null).select("id")) as { id: ID }[];
+      const r = ok(await db().from("colaboradores").update({
+        senha_hash: await hashSenha(senha), troca_senha: false,
+        aviso_privacidade_versao: AVISO_PRIVACIDADE_VERSAO, aviso_privacidade_ciencia_em: hojeBrasil(),
+      }).eq("id", c.id).is("senha_hash", null).select("id")) as { id: ID }[];
       if (!r.length) return { ok: false };
       await acertou(chave);
       await criarSessao("colaborador", c.id);

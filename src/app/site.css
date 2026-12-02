@@ -513,6 +513,31 @@ a.jb-jobs__all:hover { text-decoration: underline; text-underline-offset: 3px; }
 .jb-vaga__grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 40px; align-items: start; margin-top: 36px; }
 .jb-vaga__h2 { margin: 0 0 12px; font-family: var(--font-sans); font-weight: 700; font-size: 22px; color: #052744; }
 .jb-vaga__h2:not(:first-child) { margin-top: 32px; }
+/* Link do Aviso de Privacidade no fim da landing e das páginas "em breve" */
+.jb-legal { padding: 18px 24px; text-align: center; background: #FFFFFF; border-top: 1px solid #E5E7EB; font-family: var(--font-sans); font-size: 14px; }
+.jb-legal a { color: #093B6B; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+/* Aviso de Privacidade (/jobs/privacidade): visual sóbrio do sistema, cartão branco de até 760px, Jost 16px, títulos 600 */
+.jp-main { padding: 40px 16px 72px; background: #F8F9FA; }
+.jp-card { max-width: 760px; margin: 0 auto; padding: 40px 48px 32px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,0.04); font-family: var(--font-sans); font-size: 16px; line-height: 1.65; color: #1F2937; }
+html .jp :is(h1, h2)[class^="jp-"] { font-family: var(--font-sans) !important; font-weight: 600 !important; font-style: normal !important; letter-spacing: 0 !important; }
+.jp-h1 { margin: 0; font-size: clamp(26px, 3.4vw, 32px); line-height: 1.2; color: #052744; }
+.jp-versao { margin: 8px 0 0; font-size: 14px; color: #6B7280; }
+.jp-h2 { margin: 32px 0 10px; font-size: 20px; line-height: 1.3; color: #052744; }
+.jp-card p { margin: 0 0 12px; }
+.jp-lista { margin: 0 0 12px; padding-left: 22px; }
+.jp-lista li { margin: 0 0 8px; }
+.jp-lista li::marker { color: #6B7280; }
+.jp-card strong { font-weight: 600; color: #111827; }
+.jp-resumo { margin-top: 28px; padding: 20px 24px 12px; border: 1px solid #D6E2EE; border-radius: 8px; background: #F3F7FB; }
+.jp-resumo .jp-h2 { margin-top: 0; }
+/* Trechos a confirmar: amarelo claro */
+.jp-pendente { padding: 1px 3px; border-radius: 3px; background: #FEF9C3; color: inherit; }
+@media (max-width: 640px) {
+  .jp-main { padding: 16px 12px 48px; }
+  .jp-card { padding: 24px 20px 16px; }
+  .jp-resumo { padding: 16px 16px 8px; }
+  .jp-h2 { font-size: 18px; }
+}
 .jb-vaga__text { margin: 0; max-width: 680px; font-family: var(--font-sans); font-size: 16px; line-height: 1.65; color: #3E4A57; white-space: pre-line; }
 .jb-vaga__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .jb-vaga__list li { display: flex; align-items: flex-start; gap: 10px; font-family: var(--font-sans); font-size: 16px; line-height: 1.5; color: #14202C; }
@@ -726,6 +751,19 @@ textarea.js-input { height: auto; min-height: 96px; padding: 10px 12px; line-hei
 .js-auth__card .js-h1 { font-size: 22px; }
 .js-auth__card .js-form { margin-top: 24px; }
 .js-auth__alt { margin: 20px 0 0; text-align: center; font-size: 13px; color: #6B7280; }
+.js-auth__card.js-auth__card--largo { max-width: 480px; }
+/* Primeiro acesso: resumo do Aviso de Privacidade e ciência obrigatória */
+.js-aviso { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; border: 1px solid #D6E2EE; border-radius: 8px; background: #F3F7FB; font-size: 14px; line-height: 1.5; color: #374151; }
+.js-app .js-aviso__titulo { margin: 0; font-size: 15px; line-height: 1.3; color: #052744; }
+.js-aviso__lista { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.js-aviso__check { display: flex; align-items: flex-start; gap: 10px; margin-top: 2px; font-weight: 500; color: #111827; cursor: pointer; }
+.js-aviso__check input { flex-shrink: 0; width: 18px; height: 18px; margin: 1px 0 0; accent-color: #093B6B; cursor: pointer; }
+.js-aviso__check input:focus-visible { outline: 2px solid #093B6B; outline-offset: 2px; }
+.js-privacidade { margin: 16px 0 0; font-size: 14px; }
+/* Rodapé de todas as telas do sistema */
+.js-rodape { padding: 20px 16px 28px; text-align: center; font-size: 13px; }
+.js-rodape a { color: #6B7280; text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.js-rodape a:hover { color: #093B6B; }
 .js-testaccess { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #F3F4F6; font-size: 13px; color: #6B7280; }
 
 /* Layout de aplicativo: menu lateral + conteúdo */

@@ -57,6 +57,16 @@ describe("migrations (banco em memória)", () => {
     expect(c.find((x) => x.column_name === "criada_em")?.data_type).toBe("date");
   });
 
+  it("aviso de privacidade: versão e data (sem hora), as duas juntas", async () => {
+    const c = await colunas("colaboradores");
+    expect(c.find((x) => x.column_name === "aviso_privacidade_ciencia_em")?.data_type).toBe("date");
+    const id = colaboradores[0];
+    await q("update colaboradores set aviso_privacidade_versao = '1.0', aviso_privacidade_ciencia_em = current_date where id = $1", [id]);
+    await expect(q("update colaboradores set aviso_privacidade_ciencia_em = null where id = $1", [id])).rejects.toThrow(/aviso_privacidade/);
+    await expect(q("update colaboradores set aviso_privacidade_versao = 'x' where id = $1", [id])).rejects.toThrow(/aviso_privacidade/);
+    await q("update colaboradores set aviso_privacidade_versao = null, aviso_privacidade_ciencia_em = null where id = $1", [id]);
+  });
+
   it("com 4 respondentes não sai nada; com 5 sai o agregado; não responde duas vezes", async () => {
     for (let i = 0; i < 4; i++) await q("select avaliacao_responder($1, $2, $3, $4)", [ciclo, colaboradores[i], RESP, i === 0 ? "Comentário" : ""]);
     expect((await q<{ r: unknown }>("select avaliacao_agregado($1) as r", [ciclo]))[0].r).toBeNull();

@@ -27,6 +27,8 @@ export const ROUTES = {
   jobsAdmin: "/jobs/admin",
   jobsAdminPainel: "/jobs/admin/painel",
   jobsVagas: "/jobs/vagas",
+  /** Aviso de Privacidade dos Colaboradores (só em português, noindex) */
+  jobsPrivacidade: "/jobs/privacidade",
 } as const;
 
 /** Página de uma vaga: /jobs/vagas/[slug] (slug só com letras minúsculas, números e hífens) */
@@ -42,11 +44,11 @@ export function slugDaVaga(path: string): string | null {
 export const isJobsPath = (path: string) => path === ROUTES.jobs || path.startsWith(ROUTES.jobs + "/");
 
 /**
- * Páginas do sistema de Carreiras (denúncia, colaborador e painel interno), com ou sem subpáginas, em qualquer idioma
+ * Páginas do sistema de Carreiras (denúncia, colaborador, painel interno e Aviso de Privacidade), com ou sem subpáginas, em qualquer idioma
  * (caminho já sem o prefixo de idioma). Nelas NENHUM script de terceiros é carregado (ThirdPartyScripts.tsx).
  */
 export const isSistemaPath = (path: string) =>
-  [ROUTES.jobsDenuncia, ROUTES.jobsColaborador, ROUTES.jobsAdmin].some((r) => path === r || path.startsWith(r + "/"));
+  [ROUTES.jobsDenuncia, ROUTES.jobsColaborador, ROUTES.jobsAdmin, ROUTES.jobsPrivacidade].some((r) => path === r || path.startsWith(r + "/"));
 
 export const HOTELS = [
   { key: "colonial", name: "Hotel Colonial Iguaçu", href: ROUTES.colonial },

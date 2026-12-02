@@ -31,8 +31,11 @@ export type Salvar<T> = { ok: true; valor: T } | { ok: false; erro: string };
 export interface JobsRepo {
   /* Colaborador */
   loginColaborador(cpf: string, senha: string): Promise<LoginColaboradorResultado>;
-  /** Primeiro acesso: confere a data de admissão e cria a senha. Já deixa a pessoa logada. */
-  definirSenha(cpf: string, dataAdmissao: Data, senha: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
+  /**
+   * Primeiro acesso: confere a data de admissão, registra a ciência do Aviso de Privacidade (avisoVersao precisa ser
+   * AVISO_PRIVACIDADE_VERSAO; grava a versão e a data no cadastro) e cria a senha. Já deixa a pessoa logada.
+   */
+  definirSenha(cpf: string, dataAdmissao: Data, senha: string, avisoVersao: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
   sessaoColaborador(): Promise<SessaoColaborador | null>;
   meuPerfil(): Promise<PerfilColaborador | null>;
   sairColaborador(): Promise<void>;

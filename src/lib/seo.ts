@@ -23,6 +23,7 @@ export const PAGES = {
   jobsColaborador: { path: ROUTES.jobsColaborador, image: "/og/meritum.jpg" },
   jobsDenuncia: { path: ROUTES.jobsDenuncia, image: "/og/meritum.jpg" },
   jobsAcompanhar: { path: ROUTES.jobsAcompanhar, image: "/og/meritum.jpg" },
+  jobsPrivacidade: { path: ROUTES.jobsPrivacidade, image: "/og/meritum.jpg" },
   jobsPainel: { path: ROUTES.jobsPainel, image: "/og/meritum.jpg" },
   jobsAdmin: { path: ROUTES.jobsAdmin, image: "/og/meritum.jpg" },
   jobsAdminPainel: { path: ROUTES.jobsAdminPainel, image: "/og/meritum.jpg" },
@@ -36,7 +37,7 @@ export type SeoKey = keyof typeof PAGES;
  * Carreiras inteira (landing /jobs e o sistema), por enquanto escondida: no ar, sem link no menu nem no rodapé,
  * fora do sitemap e com noindex, nofollow (o proxy também envia X-Robots-Tag: noindex, nofollow).
  */
-export const HIDDEN_PAGES: readonly SeoKey[] = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"];
+export const HIDDEN_PAGES: readonly SeoKey[] = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPrivacidade", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"];
 
 /** Títulos e descrições por página. Texto só com dados que já estão no site. */
 const PT: Record<SeoKey, PageText> = {
@@ -113,6 +114,11 @@ const PT: Record<SeoKey, PageText> = {
   jobsAcompanhar: {
     title: "Acompanhar manifestação | Méritum Hotéis",
     description: "Acompanhe sua manifestação do Canal de Ética da Méritum Hotéis com o protocolo e a senha.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
+  jobsPrivacidade: {
+    title: "Aviso de Privacidade dos Colaboradores | Méritum Hotéis",
+    description: "Como a Méritum Hotéis trata os dados dos colaboradores no sistema de Carreiras: cadastro, avaliações anônimas e Canal de Ética.",
     imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
   },
   jobsPainel: {
@@ -218,6 +224,11 @@ const ES: Record<SeoKey, PageText> = {
     description: "Sigue tu manifestación del Canal de Ética de Méritum Hotéis con el protocolo y la contraseña.",
     imageAlt: "Jardín y área de la piscina del Hotel Colonial Iguaçu",
   },
+  jobsPrivacidade: {
+    title: "Aviso de Privacidade dos Colaboradores | Méritum Hotéis",
+    description: "Como a Méritum Hotéis trata os dados dos colaboradores no sistema de Carreiras: cadastro, avaliações anônimas e Canal de Ética.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
+  },
   jobsPainel: {
     title: "Panel del colaborador | Méritum Hotéis",
     description: "Área del colaborador del Canal de Ética y Seguridad Psicosocial de Méritum Hotéis.",
@@ -320,6 +331,11 @@ const EN: Record<SeoKey, PageText> = {
     title: "Track a report | Méritum Hotéis",
     description: "Track your report to the Méritum Hotéis Ethics Channel with your protocol number and password.",
     imageAlt: "Garden and pool area at Hotel Colonial Iguaçu",
+  },
+  jobsPrivacidade: {
+    title: "Aviso de Privacidade dos Colaboradores | Méritum Hotéis",
+    description: "Como a Méritum Hotéis trata os dados dos colaboradores no sistema de Carreiras: cadastro, avaliações anônimas e Canal de Ética.",
+    imageAlt: "Jardim e área da piscina do Hotel Colonial Iguaçu",
   },
   jobsPainel: {
     title: "Employee dashboard | Méritum Hotéis",

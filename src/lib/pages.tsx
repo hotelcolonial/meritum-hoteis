@@ -3,6 +3,7 @@ import HomeHero from "@/components/HomeHero";
 import SiteHeader from "@/components/SiteHeader";
 import JsonLd from "@/components/JsonLd";
 import JobsPage, { JobsSoon, JobsSystemPage, JobsVagaPage, JobsVagasPage } from "@/components/Jobs";
+import AvisoPrivacidade from "@/components/AvisoPrivacidade";
 import Acompanhar from "@/components/jobs-system/Acompanhar";
 import AdminLogin from "@/components/jobs-system/AdminLogin";
 import AdminPainel from "@/components/jobs-system/AdminPainel";
@@ -27,7 +28,7 @@ type Def = {
 };
 
 /** Páginas de Carreiras: textos nos dicionários (d.jobs), componentes em components/Jobs.tsx */
-const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"] as const;
+const JOBS_KEYS = ["jobs", "jobsColaborador", "jobsDenuncia", "jobsAcompanhar", "jobsPrivacidade", "jobsPainel", "jobsAdmin", "jobsAdminPainel", "jobsVagas", "jobsVaga"] as const;
 type JobsKey = (typeof JOBS_KEYS)[number];
 const isJobs = (k: SeoKey): k is JobsKey => (JOBS_KEYS as readonly SeoKey[]).includes(k);
 
@@ -49,6 +50,8 @@ const DEFS: Record<string, Def> = {
   "jobs/colaborador": { seo: "jobsColaborador" },
   "jobs/denuncia": { seo: "jobsDenuncia" },
   "jobs/denuncia/acompanhar": { seo: "jobsAcompanhar" },
+  // Aviso de Privacidade: só em português nas três rotas de idioma, no ar mesmo com o sistema desligado
+  "jobs/privacidade": { seo: "jobsPrivacidade" },
   // Sistema de Carreiras: ligado só com NEXT_PUBLIC_JOBS_BACKEND (modo demo agora); desligado, mostra "em breve"
   "jobs/colaborador/painel": { seo: "jobsPainel" },
   "jobs/admin": { seo: "jobsAdmin" },
@@ -113,6 +116,7 @@ function renderJobs(key: JobsKey, locale: Locale, param?: string): ReactNode {
   // Vagas: páginas públicas (sem o sistema ligado, mostram "nenhuma vaga")
   if (key === "jobsVagas") return <JobsVagasPage />;
   if (key === "jobsVaga") return <JobsVagaPage slug={param ?? ""} />;
+  if (key === "jobsPrivacidade") return <AvisoPrivacidade />;
   if (!jobsSistemaAtivo) {
     const kind = key === "jobsDenuncia" || key === "jobsAcompanhar" ? "report" : key === "jobsColaborador" || key === "jobsPainel" ? "employee" : "admin";
     return <JobsSoon locale={locale} kind={kind} />;

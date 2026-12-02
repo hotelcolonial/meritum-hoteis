@@ -47,6 +47,9 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 - Senha temporária (`troca_senha`): gerada pelo RH ("Redefinir senha" na lista de colaboradores) ou pelo script de
   admin. O login devolve `trocar_senha`/`trocarSenha` e só cria a sessão depois da troca. Redefinir derruba as
   sessões abertas da pessoa.
+- **Aviso de Privacidade** (`/jobs/privacidade`): o primeiro acesso só cria a senha com a ciência da versão atual
+  (`AVISO_PRIVACIDADE_VERSAO` em `privacidade.ts`) e grava no cadastro `aviso_privacidade_versao` e
+  `aviso_privacidade_ciencia_em` (só a data). Ao mudar o texto do aviso, subir a versão.
 - Primeiro usuário interno: `npm run jobs:criar-admin` (pergunta nome, e-mail e papel; mostra a senha temporária uma
   vez). Não criar usuários de teste no banco real.
 

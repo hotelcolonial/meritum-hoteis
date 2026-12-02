@@ -9,6 +9,7 @@ import {
   calcularPrazos, DESCRICAO_MAX, DESCRICAO_MIN, ENCERRADOS, gerarProtocolo, gerarSenhaAcompanhamento, hoje,
   normalizarProtocolo, normalizarSenha, somarDias,
 } from "./denuncia-regras";
+import { AVISO_PRIVACIDADE_VERSAO } from "./privacidade";
 import { MIN_RESPOSTAS, contarRespondentes, notasPorDimensao, resultadoDoRecorte } from "./avaliacao-regras";
 import { COMENTARIO_MAX, NOME_DIMENSAO, PERGUNTAS } from "./questionario";
 import {
@@ -38,6 +39,8 @@ const K = {
   colaboradores: P + "colaboradores",
   /** colaboradorId -> hash da senha */
   senhas: P + "senhas",
+  /** colaboradorId -> ciência do Aviso de Privacidade (versão e data) */
+  avisos: P + "avisos_privacidade",
   internos: P + "internos",
   senhasInternas: P + "senhas_internas",
   denuncias: P + "denuncias",
@@ -338,11 +341,12 @@ export const demoRepo: JobsRepo = {
     return { ok: true, sessao };
   },
 
-  async definirSenha(cpf, dataAdmissao, senha) {
+  async definirSenha(cpf, dataAdmissao, senha, avisoVersao) {
     garantirSeed();
     const lista = colaboradores();
     const c = lista.find((x) => x.cpf === soDigitos(cpf));
-    if (!c || !c.ativo || c.senhaDefinida || !c.dataAdmissao || c.dataAdmissao !== dataAdmissao || senha.length < 8) return { ok: false };
+    if (!c || !c.ativo || c.senhaDefinida || !c.dataAdmissao || c.dataAdmissao !== dataAdmissao || senha.length < 8 || avisoVersao !== AVISO_PRIVACIDADE_VERSAO) return { ok: false };
+    gravar(K.avisos, { ...ler<Record<ID, { versao: string; cienciaEm: string }>>(K.avisos, {}), [c.id]: { versao: avisoVersao, cienciaEm: hoje() } });
     gravar(K.senhas, { ...ler<Record<ID, string>>(K.senhas, {}), [c.id]: hashSenha(c.id, senha) });
     gravar(K.colaboradores, lista.map((x) => (x.id === c.id ? { ...x, senhaDefinida: true } : x)));
     const sessao = { colaboradorId: c.id, nome: c.nome };

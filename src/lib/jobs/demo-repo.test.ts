@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { demoRepo } from "./demo-repo";
 import { DEMO_ACESSOS } from "./demo-seed";
+import { hoje } from "./denuncia-regras";
+import { AVISO_PRIVACIDADE_VERSAO } from "./privacidade";
 import { PERGUNTAS } from "./questionario";
 
 /** localStorage e sessionStorage em memória (os testes rodam fora do navegador) */
@@ -48,6 +50,20 @@ describe("avaliação do colaborador (regras no repositório)", () => {
     const minha = await demoRepo.minhaAvaliacao();
     const r = await demoRepo.responderAvaliacao(minha!.ciclo.id, { carga_1: 4 }, "");
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("primeiro acesso", () => {
+  it("exige a ciência da versão atual do Aviso de Privacidade e grava a versão e a data", async () => {
+    const { cpfPrimeiroAcesso: cpf, admissaoPrimeiroAcesso: admissao } = DEMO_ACESSOS;
+    expect(await demoRepo.loginColaborador(cpf, "qualquer")).toEqual({ ok: false, motivo: "primeiro_acesso" });
+    expect(await demoRepo.definirSenha(cpf, admissao, "senha-nova-1", "")).toEqual({ ok: false });
+    expect(await demoRepo.definirSenha(cpf, admissao, "senha-nova-1", "0.9")).toEqual({ ok: false });
+    expect(await demoRepo.loginColaborador(cpf, "senha-nova-1")).toEqual({ ok: false, motivo: "primeiro_acesso" });
+    const r = await demoRepo.definirSenha(cpf, admissao, "senha-nova-1", AVISO_PRIVACIDADE_VERSAO);
+    expect(r.ok).toBe(true);
+    const avisos = JSON.parse(localStorage.getItem("mn_jobs_demo_avisos_privacidade")!) as Record<string, { versao: string; cienciaEm: string }>;
+    expect(Object.values(avisos)).toEqual([{ versao: AVISO_PRIVACIDADE_VERSAO, cienciaEm: hoje() }]);
   });
 });
 

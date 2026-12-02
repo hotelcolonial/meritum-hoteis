@@ -195,7 +195,17 @@ export default function JobsPage({ locale }: { locale: Locale }) {
       <QuadroMelhorias />
       {/* FASE FUTURA: gráficos e depoimentos entram aqui, abaixo das duas colunas (só com dados reais). */}
       <JoinTeam locale={locale} />
+      <LinkPrivacidade className="jb-legal" />
     </div>
+  );
+}
+
+/** Link para o Aviso de Privacidade dos Colaboradores (o aviso é só em português, em qualquer idioma do site) */
+function LinkPrivacidade({ className }: { className: string }) {
+  return (
+    <footer className={className}>
+      <Link href={ROUTES.jobsPrivacidade} className="mn-focus" lang="pt-BR">Aviso de Privacidade</Link>
+    </footer>
   );
 }
 
@@ -251,6 +261,7 @@ export function JobsSoon({ locale, kind }: { locale: Locale; kind: "employee" | 
           </div>
         </div>
       </section>
+      <LinkPrivacidade className="jb-legal" />
     </div>
   );
 }
@@ -265,6 +276,8 @@ export function JobsSystemPage({ children }: { children: ReactNode }) {
     <div className="js-app">
       <span id="mn-conteudo" tabIndex={-1} />
       {children}
+      {/* Rodapé de todas as telas do sistema (logins, painéis, denúncia e acompanhamento) */}
+      <LinkPrivacidade className="js-rodape" />
     </div>
   );
 }

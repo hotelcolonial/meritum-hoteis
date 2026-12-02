@@ -13,10 +13,12 @@ import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { criarHttpRepo } from "../http-repo";
 import { digitosVerificadores } from "../cpf";
+import { AVISO_PRIVACIDADE_VERSAO } from "../privacidade";
 import { PERGUNTAS } from "../questionario";
 import type { JobsRepo } from "../repo";
 import type { ID } from "../types";
 import { tratarPedido } from "./rota";
+import { hojeBrasil } from "./seguranca";
 import { db } from "./supabase";
 
 const RAIZ = path.resolve(__dirname, "../../../..");
@@ -294,16 +296,22 @@ describe("fluxo completo com o Supabase", () => {
     expect(dup).toEqual({ ok: false, erro: "Já existe um colaborador com este CPF." });
   });
 
-  it("primeiro acesso: confere a admissão, cria a senha (argon2id) e entra", async () => {
+  it("primeiro acesso: confere a admissão, exige a ciência do Aviso de Privacidade, cria a senha (argon2id) e entra", async () => {
     const c = equipe[0];
     expect(await c.repo.loginColaborador(c.cpf, "qualquer-coisa")).toEqual({ ok: false, motivo: "primeiro_acesso" });
-    expect(await c.repo.definirSenha(c.cpf, "1999-01-01", "senha-colab-1")).toEqual({ ok: false });
-    const r = await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1");
+    expect(await c.repo.definirSenha(c.cpf, "1999-01-01", "senha-colab-1", AVISO_PRIVACIDADE_VERSAO)).toEqual({ ok: false });
+    // Sem a ciência (ou com outra versão do aviso), não cria a senha
+    expect(await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", "")).toEqual({ ok: false });
+    expect(await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", "0.9")).toEqual({ ok: false });
+    expect((await sql<{ s: string | null }>("select senha_hash as s from colaboradores where id = $1", [c.id]))[0].s).toBeNull();
+    const r = await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", AVISO_PRIVACIDADE_VERSAO);
     expect(r.ok).toBe(true);
     expect((await c.repo.meuPerfil())?.unidade).toBe("Pousada Cataratas");
-    for (const o of equipe.slice(1)) expect((await o.repo.definirSenha(o.cpf, o.admissao, "senha-colab-x")).ok).toBe(true);
-    const h = await sql<{ senha_hash: string }>("select senha_hash from colaboradores where id = $1", [c.id]);
+    for (const o of equipe.slice(1)) expect((await o.repo.definirSenha(o.cpf, o.admissao, "senha-colab-x", AVISO_PRIVACIDADE_VERSAO)).ok).toBe(true);
+    const h = await sql<{ senha_hash: string; v: string; em: string }>("select senha_hash, aviso_privacidade_versao as v, aviso_privacidade_ciencia_em::text as em from colaboradores where id = $1", [c.id]);
     expect(h[0].senha_hash.startsWith("$argon2id$")).toBe(true);
+    expect(h[0].v).toBe(AVISO_PRIVACIDADE_VERSAO);
+    expect(h[0].em).toBe(hojeBrasil());
   });
 
   it("bloqueio: 5 erros seguidos no mesmo CPF bloqueiam (nem a senha certa entra)", async () => {

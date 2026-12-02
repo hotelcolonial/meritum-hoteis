@@ -248,6 +248,10 @@ export default function DenunciaForm() {
                       </div>
                     </div>
                   ))}
+                  {/* Abre em nova aba: o que já foi escrito continua aqui */}
+                  <p className="js-text js-muted js-privacidade">
+                    <Link href={ROUTES.jobsPrivacidade} className="js-link" target="_blank" rel="noopener">Saiba como tratamos seus dados</Link>
+                  </p>
                 </>
               )}
 

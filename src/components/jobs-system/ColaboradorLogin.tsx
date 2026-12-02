@@ -6,10 +6,12 @@ import { Campo, Erro, TopBar, useIr } from "./shared";
 import { getRepo, jobsModoDemo } from "@/lib/jobs";
 import { formatarCpf, mascaraCpf, soDigitos } from "@/lib/jobs/cpf";
 import { DEMO_ACESSOS } from "@/lib/jobs/demo-seed";
+import { AVISO_PRIVACIDADE_RESUMO, AVISO_PRIVACIDADE_VERSAO } from "@/lib/jobs/privacidade";
 import { ROUTES } from "@/lib/site";
 
 const ERRO_LOGIN = "CPF ou senha inválidos.";
 const ERRO_PRIMEIRO = "Não foi possível confirmar seus dados. Confira o CPF e a data de admissão.";
+const ERRO_AVISO = "Para continuar, marque que leu e entendeu o Aviso de Privacidade.";
 
 /** Veio do formulário de denúncia para se identificar: volta para ele depois de entrar (só esse destino é aceito) */
 const destino = () => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("voltar") === "denuncia" ? ROUTES.jobsDenuncia : ROUTES.jobsPainel);
@@ -24,6 +26,8 @@ export default function ColaboradorLogin() {
   const [admissao, setAdmissao] = useState("");
   const [nova, setNova] = useState("");
   const [confirma, setConfirma] = useState("");
+  /** Primeiro acesso: ciência do Aviso de Privacidade (obrigatória) */
+  const [ciente, setCiente] = useState(false);
   const [erro, setErro] = useState("");
   const [enviando, setEnviando] = useState(false);
 
@@ -51,8 +55,9 @@ export default function ColaboradorLogin() {
     if (nova.length < 8) { setErro("A senha precisa ter pelo menos 8 caracteres."); return; }
     if (nova !== confirma) { setErro("As senhas não são iguais."); return; }
     if (soDigitos(cpf).length !== 11 || !admissao) { setErro(ERRO_PRIMEIRO); return; }
+    if (!ciente) { setErro(ERRO_AVISO); return; }
     setEnviando(true);
-    const r = await getRepo().definirSenha(soDigitos(cpf), admissao, nova);
+    const r = await getRepo().definirSenha(soDigitos(cpf), admissao, nova, AVISO_PRIVACIDADE_VERSAO);
     setEnviando(false);
     if (r.ok) ir(destino());
     else setErro(ERRO_PRIMEIRO);
@@ -84,6 +89,7 @@ export default function ColaboradorLogin() {
       setAdmissao(DEMO_ACESSOS.admissaoPrimeiroAcesso);
       setNova("");
       setConfirma("");
+      setCiente(false);
     }
   };
 
@@ -91,7 +97,7 @@ export default function ColaboradorLogin() {
     <>
       <TopBar titulo="Acesso do colaborador" />
       <main className="js-auth">
-        <div className="js-card js-auth__card">
+        <div className={`js-card js-auth__card${etapa === "primeiro" ? " js-auth__card--largo" : ""}`}>
           {etapa === "login" ? (
             <>
               <h1 className="js-h1">Acesso do colaborador</h1>
@@ -120,8 +126,21 @@ export default function ColaboradorLogin() {
           ) : (
             <>
               <h1 className="js-h1">Primeiro acesso</h1>
-              <p className="js-sub">Confirme seu CPF e sua data de admissão e crie uma senha.</p>
+              <p className="js-sub">Leia o resumo do Aviso de Privacidade, confirme seu CPF e sua data de admissão e crie uma senha.</p>
               <form className="js-form" onSubmit={criarSenha} noValidate>
+                <section className="js-aviso" aria-labelledby="js-aviso-titulo">
+                  <h2 id="js-aviso-titulo" className="js-aviso__titulo">Aviso de Privacidade: em resumo</h2>
+                  <ul className="js-aviso__lista">
+                    {AVISO_PRIVACIDADE_RESUMO.map((item) => <li key={item}>{item}</li>)}
+                  </ul>
+                  <Link href={ROUTES.jobsPrivacidade} className="js-link" target="_blank" rel="noopener">
+                    Ler o aviso completo<span className="sr-only"> (abre em nova aba)</span>
+                  </Link>
+                  <label className="js-aviso__check">
+                    <input type="checkbox" checked={ciente} onChange={(e) => { setCiente(e.target.checked); if (e.target.checked && erro === ERRO_AVISO) setErro(""); }} required aria-required="true" />
+                    <span>Li e entendi o Aviso de Privacidade</span>
+                  </label>
+                </section>
                 <Campo label="CPF" inputMode="numeric" autoComplete="username" placeholder="000.000.000-00" value={cpf} onChange={(e) => setCpf(mascaraCpf(e.target.value))} required />
                 <Campo label="Data de admissão" type="date" value={admissao} onChange={(e) => setAdmissao(e.target.value)} required />
                 <Campo label="Nova senha" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} dica="Mínimo de 8 caracteres." required />
