@@ -10,7 +10,8 @@
     "test": "vitest run",
     "test:supabase": "vitest run --config vitest.supabase.config.mts",
     "jobs:migrations": "node scripts/aplicar-migrations.mjs",
-    "jobs:criar-admin": "node scripts/criar-admin.mjs"
+    "jobs:criar-admin": "node scripts/criar-admin.mjs",
+    "jobs:decifrar-backup": "node scripts/decifrar-backup.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
@@ -26,6 +27,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "age-encryption": "^0.3.1",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "pg": "^8.23.1",
