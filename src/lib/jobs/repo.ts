@@ -3,7 +3,7 @@ import type {
   Acao, AcaoInput, AcaoPublica, Ciclo, FiltroResultados, LiderancaLinha, MinhaAvaliacao, ParticipacaoUnidade,
   RelatorioUnidade, ResultadoAvaliacao,
   Colaborador, ColaboradorInput, Data, DenunciaDetalhe, DenunciaPublica, DenunciaResumo, FiltroColaboradores,
-  FiltroDenuncias, ID, Lider, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
+  FiltroDenuncias, ID, Lider, LiderInput, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
   StatusDenuncia, Unidade,
 } from "./types";
 
@@ -12,7 +12,12 @@ export type LoginColaboradorResultado =
   /** Mesmo motivo para CPF inexistente, senha errada ou cadastro inativo: a tela mostra uma mensagem genérica */
   | { ok: false; motivo: "invalido" }
   /** CPF ativo que ainda não criou senha: a tela vai para "Primeiro acesso" */
-  | { ok: false; motivo: "primeiro_acesso" };
+  | { ok: false; motivo: "primeiro_acesso" }
+  /** Senha temporária (redefinida pelo RH): a tela pede a nova senha (trocarSenhaColaborador) */
+  | { ok: false; motivo: "trocar_senha" };
+
+/** Login interno: null para e-mail ou senha errados; trocarSenha quando a senha é temporária (troca obrigatória) */
+export type LoginInternoResultado = SessaoInterna | null | { trocarSenha: true };
 
 export type Salvar<T> = { ok: true; valor: T } | { ok: false; erro: string };
 
@@ -20,7 +25,8 @@ export type Salvar<T> = { ok: true; valor: T } | { ok: false; erro: string };
  * Contrato entre as telas de Carreiras e o backend. As telas só usam esta interface (nunca o
  * localStorage nem o cliente do Supabase direto). Trocar de backend = escrever outra implementação.
  *
- * Permissões ficam AQUI (no Supabase, nas políticas RLS): só o RH altera cadastros; a Diretoria só lê.
+ * Permissões ficam AQUI: no Supabase, o servidor confere a sessão em cada rota (src/app/api/jobs) e o banco só
+ * aceita o service_role, com o anonimato garantido em funções SQL. Só o RH altera cadastros; a Diretoria só lê.
  */
 export interface JobsRepo {
   /* Colaborador */
@@ -30,9 +36,13 @@ export interface JobsRepo {
   sessaoColaborador(): Promise<SessaoColaborador | null>;
   meuPerfil(): Promise<PerfilColaborador | null>;
   sairColaborador(): Promise<void>;
+  /** Troca obrigatória da senha temporária (só no Supabase). Confere a senha atual e já deixa a pessoa logada. */
+  trocarSenhaColaborador?(cpf: string, senhaAtual: string, novaSenha: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
 
   /* Usuários internos (RH e Diretoria) */
-  loginInterno(email: string, senha: string): Promise<SessaoInterna | null>;
+  loginInterno(email: string, senha: string): Promise<LoginInternoResultado>;
+  /** Troca obrigatória da senha temporária (só no Supabase). Confere a senha atual e já deixa a pessoa logada. */
+  trocarSenhaInterna?(email: string, senhaAtual: string, novaSenha: string): Promise<SessaoInterna | null>;
   sessaoInterna(): Promise<SessaoInterna | null>;
   sairInterno(): Promise<void>;
 
@@ -40,12 +50,16 @@ export interface JobsRepo {
   listarUnidades(): Promise<Unidade[]>;
   listarSetores(): Promise<Setor[]>;
   listarLideres(): Promise<Lider[]>;
+  /** Só RH. Sem id cria, com id edita. */
+  salvarLider(dados: LiderInput & { id?: ID }): Promise<Salvar<Lider>>;
   listarColaboradores(filtro?: FiltroColaboradores): Promise<Colaborador[]>;
   /** Sem id cria, com id edita */
   salvarColaborador(dados: ColaboradorInput & { id?: ID }): Promise<Salvar<Colaborador>>;
   definirAtivo(id: ID, ativo: boolean): Promise<Salvar<Colaborador>>;
   /** Linhas já validadas na prévia; o repositório confere de novo (CPF válido e sem duplicidade) */
   importarColaboradores(linhas: ColaboradorInput[]): Promise<{ importados: number; erros: { linha: number; erro: string }[] }>;
+  /** Só RH (só no Supabase): gera uma senha temporária (mostrada uma vez) e obriga a troca no próximo acesso */
+  redefinirSenhaColaborador?(id: ID): Promise<Salvar<{ senhaTemporaria: string }>>;
   resumo(): Promise<Resumo>;
 
   /* Canal de Ética: denunciante (sem login, ou logado para as identificadas) */

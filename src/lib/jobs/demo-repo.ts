@@ -410,6 +410,26 @@ export const demoRepo: JobsRepo = {
     return podeLer() ? ler<Lider[]>(K.lideres, []) : [];
   },
 
+  async salvarLider(dados): Promise<Salvar<Lider>> {
+    garantirSeed();
+    if (!podeEditar()) return SEM_PERMISSAO;
+    const { id, ...resto } = dados;
+    const d = { ...resto, nome: resto.nome.trim(), cargo: resto.cargo.trim() };
+    if (!d.nome) return { ok: false, erro: "Informe o nome do líder." };
+    if (!nomeUnidade(d.unidadeId)) return { ok: false, erro: "Unidade inválida." };
+    if (!nomeSetor(d.setorId)) return { ok: false, erro: "Setor inválido." };
+    const lista = ler<Lider[]>(K.lideres, []);
+    if (id) {
+      if (!lista.some((l) => l.id === id)) return { ok: false, erro: "Líder não encontrado." };
+      const novo = { ...d, id };
+      gravar(K.lideres, lista.map((l) => (l.id === id ? novo : l)));
+      return { ok: true, valor: novo };
+    }
+    const novo = { ...d, id: novoId("ld") };
+    gravar(K.lideres, [...lista, novo]);
+    return { ok: true, valor: novo };
+  },
+
   async listarColaboradores(filtro: FiltroColaboradores = {}) {
     garantirSeed();
     if (!podeLer()) return [];

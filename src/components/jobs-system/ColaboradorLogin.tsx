@@ -17,7 +17,7 @@ const destino = () => (typeof window !== "undefined" && new URLSearchParams(wind
 /** /jobs/colaborador: entrar com CPF e senha; se ainda não há senha, "Primeiro acesso" (confere a admissão e cria a senha). */
 export default function ColaboradorLogin() {
   const ir = useIr();
-  const [etapa, setEtapa] = useState<"login" | "primeiro">("login");
+  const [etapa, setEtapa] = useState<"login" | "primeiro" | "trocar">("login");
   // Modo demo: já vem preenchido com o colaborador de teste
   const [cpf, setCpf] = useState(jobsModoDemo ? formatarCpf(DEMO_ACESSOS.cpf) : "");
   const [senha, setSenha] = useState(jobsModoDemo ? DEMO_ACESSOS.senha : "");
@@ -41,6 +41,7 @@ export default function ColaboradorLogin() {
     setEnviando(false);
     if (r.ok) ir(destino());
     else if (r.motivo === "primeiro_acesso") { setSenha(""); setEtapa("primeiro"); }
+    else if (r.motivo === "trocar_senha") { setNova(""); setConfirma(""); setEtapa("trocar"); }
     else setErro(ERRO_LOGIN);
   };
 
@@ -55,6 +56,20 @@ export default function ColaboradorLogin() {
     setEnviando(false);
     if (r.ok) ir(destino());
     else setErro(ERRO_PRIMEIRO);
+  };
+
+  /** Senha temporária (redefinida pelo RH): troca obrigatória */
+  const trocarSenha = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro("");
+    if (nova.length < 8) { setErro("A senha precisa ter pelo menos 8 caracteres."); return; }
+    if (nova !== confirma) { setErro("As senhas não são iguais."); return; }
+    if (nova === senha) { setErro("A nova senha precisa ser diferente da temporária."); return; }
+    setEnviando(true);
+    const r = await getRepo().trocarSenhaColaborador?.(soDigitos(cpf), senha, nova);
+    setEnviando(false);
+    if (r?.ok) ir(destino());
+    else { setErro(ERRO_LOGIN); setSenha(""); setEtapa("login"); }
   };
 
   const usarTeste = (tipo: "colaborador" | "primeiro") => {
@@ -90,6 +105,17 @@ export default function ColaboradorLogin() {
               <p className="js-auth__alt">
                 <button type="button" className="js-link" onClick={() => { setErro(""); setEtapa("primeiro"); }}>Primeiro acesso? Crie sua senha</button>
               </p>
+            </>
+          ) : etapa === "trocar" ? (
+            <>
+              <h1 className="js-h1">Crie uma nova senha</h1>
+              <p className="js-sub">Você entrou com uma senha temporária. Crie a sua para continuar.</p>
+              <form className="js-form" onSubmit={trocarSenha} noValidate>
+                <Campo label="Nova senha" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} dica="Mínimo de 8 caracteres." required />
+                <Campo label="Confirme a senha" type="password" autoComplete="new-password" value={confirma} onChange={(e) => setConfirma(e.target.value)} required />
+                <Erro>{erro}</Erro>
+                <button type="submit" className="js-btn js-btn--block" disabled={enviando}>{enviando ? "Salvando..." : "Salvar senha e entrar"}</button>
+              </form>
             </>
           ) : (
             <>

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Campo, CampoSelect, Carregando, Erro, MenuLinha, baixarArquivo } from "./shared";
-import { getRepo, type Colaborador, type ColaboradorInput, type Lider, type Setor, type Unidade } from "@/lib/jobs";
+import { getRepo, type Colaborador, type ColaboradorInput, type Lider, type LiderInput, type Setor, type Unidade } from "@/lib/jobs";
 import { formatarCpf, mascaraCpf, soDigitos } from "@/lib/jobs/cpf";
 import { montarPrevia, modeloCsv, type Previa } from "@/lib/jobs/csv";
 
@@ -22,6 +22,10 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
   const [form, setForm] = useState<Form | null>(null);
   const [importando, setImportando] = useState(false);
   const [aviso, setAviso] = useState("");
+  const [lideresAberto, setLideresAberto] = useState(false);
+  /** Redefinir senha (só no Supabase): pede confirmação e mostra a senha temporária uma vez */
+  const [redefinir, setRedefinir] = useState<Colaborador | null>(null);
+  const [temporaria, setTemporaria] = useState<{ nome: string; senha: string } | null>(null);
 
   // Cada alteração aumenta a versão e o efeito busca a lista de novo
   const [versao, setVersao] = useState(0);
@@ -57,6 +61,16 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
     carregar();
   };
 
+  const confirmarRedefinir = async () => {
+    if (!redefinir || !repo.redefinirSenhaColaborador) return;
+    const c = redefinir;
+    setRedefinir(null);
+    const r = await repo.redefinirSenhaColaborador(c.id);
+    if (r.ok) setTemporaria({ nome: c.nome, senha: r.valor.senhaTemporaria });
+    else setAviso(r.erro);
+    carregar();
+  };
+
   return (
     <>
       <div className="js-pagehead">
@@ -66,6 +80,7 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
         </div>
         {podeEditar && (
           <div className="js-actions">
+            <button type="button" className="js-btn js-btn--secondary" onClick={() => setLideresAberto((a) => !a)} aria-expanded={lideresAberto}>Líderes</button>
             <button type="button" className="js-btn js-btn--secondary" onClick={() => { setAviso(""); setForm(null); setImportando(true); }}>Importar CSV</button>
             <button type="button" className="js-btn" onClick={() => { setAviso(""); setImportando(false); setForm({ ...VAZIO }); }}>Adicionar colaborador</button>
           </div>
@@ -84,7 +99,28 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
         {importando && podeEditar && (
           <Importar listas={listas} cpfs={todos.map((c) => c.cpf)} onFechar={() => setImportando(false)} onImportado={(msg) => { setAviso(msg); carregar(); }} />
         )}
+        {lideresAberto && podeEditar && (
+          <Lideres listas={listas} onFechar={() => setLideresAberto(false)} onSalvo={(msg) => { setAviso(msg); carregar(); }} />
+        )}
         {aviso && <p className="js-success" role="status">{aviso}</p>}
+        {redefinir && (
+          <div className="js-card js-card__body js-stack" role="alertdialog" aria-label="Redefinir senha">
+            <p className="js-text">Gerar uma senha temporária para <strong>{redefinir.nome}</strong>? A senha atual deixa de valer e a pessoa troca a senha no próximo acesso.</p>
+            <div className="js-actions">
+              <button type="button" className="js-btn" onClick={confirmarRedefinir}>Gerar senha temporária</button>
+              <button type="button" className="js-btn js-btn--secondary" onClick={() => setRedefinir(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
+        {temporaria && (
+          <div className="js-info js-info--strong" role="status">
+            <div>
+              Senha temporária de <strong>{temporaria.nome}</strong>: <code>{temporaria.senha}</code><br />
+              Entregue pessoalmente. Ela só aparece agora e vale até a pessoa criar a nova senha no próximo acesso.{" "}
+              <button type="button" className="js-link" onClick={() => setTemporaria(null)}>Fechar</button>
+            </div>
+          </div>
+        )}
 
         <div className="js-card">
           <div className="js-filters">
@@ -127,6 +163,7 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
                           itens={[
                             { texto: "Editar", acao: () => { setAviso(""); setImportando(false); setForm({ ...c }); window.scrollTo({ top: 0 }); } },
                             { texto: c.ativo ? "Desativar" : "Reativar", acao: () => alternarAtivo(c) },
+                            ...(repo.redefinirSenhaColaborador && c.ativo ? [{ texto: "Redefinir senha", acao: () => { setAviso(""); setTemporaria(null); setRedefinir(c); } }] : []),
                           ]}
                         />
                       </td>
@@ -261,6 +298,69 @@ function Importar({ listas, cpfs, onFechar, onImportado }: { listas: Listas; cpf
             </div>
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+type FormLider = LiderInput & { id?: string };
+const LIDER_VAZIO: FormLider = { nome: "", unidadeId: "", setorId: "", cargo: "" };
+
+/** Líderes (só RH): cadastro usado no campo Líder dos colaboradores e nos recortes por líder das avaliações */
+function Lideres({ listas, onFechar, onSalvo }: { listas: Listas; onFechar: () => void; onSalvo: (msg: string) => void }) {
+  const [f, setF] = useState<FormLider>(LIDER_VAZIO);
+  const [erro, setErro] = useState("");
+  const set = <K extends keyof FormLider>(k: K, v: FormLider[K]) => setF((x) => ({ ...x, [k]: v }));
+  const nomeDe = <T extends { id: string; nome: string }>(arr: T[], id: string) => arr.find((x) => x.id === id)?.nome ?? "";
+
+  const salvar = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro("");
+    const r = await getRepo().salvarLider(f);
+    if (!r.ok) { setErro(r.erro); return; }
+    onSalvo(`Líder ${r.valor.nome} ${f.id ? "atualizado" : "cadastrado"}.`);
+    setF(LIDER_VAZIO);
+  };
+
+  return (
+    <div className="js-card">
+      <div className="js-card__head">
+        <h2 className="js-h2">Líderes</h2>
+        <button type="button" className="js-btn js-btn--ghost js-btn--sm" onClick={onFechar}>Fechar</button>
+      </div>
+      <div className="js-card__body js-stack">
+        {listas.lideres.length > 0 ? (
+          <div className="js-table-wrap">
+            <table className="js-table">
+              <thead><tr><th scope="col">Nome</th><th scope="col">Unidade</th><th scope="col">Setor</th><th scope="col">Cargo</th><th scope="col"><span className="js-sr">Ações</span></th></tr></thead>
+              <tbody>
+                {listas.lideres.map((l) => (
+                  <tr key={l.id}>
+                    <td className="js-table__strong">{l.nome}</td>
+                    <td>{nomeDe(listas.unidades, l.unidadeId)}</td>
+                    <td>{nomeDe(listas.setores, l.setorId)}</td>
+                    <td>{l.cargo}</td>
+                    <td className="is-num"><button type="button" className="js-link" onClick={() => { setErro(""); setF({ ...l }); }}>Editar</button></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : <p className="js-empty">Nenhum líder cadastrado.</p>}
+        <form className="js-form" onSubmit={salvar} noValidate>
+          <h3 className="js-h2">{f.id ? "Editar líder" : "Novo líder"}</h3>
+          <div className="js-grid2">
+            <Campo label="Nome completo" value={f.nome} onChange={(e) => set("nome", e.target.value)} required />
+            <Campo label="Cargo" value={f.cargo} onChange={(e) => set("cargo", e.target.value)} />
+            <CampoSelect label="Unidade" value={f.unidadeId} onChange={(e) => set("unidadeId", e.target.value)} opcoes={listas.unidades} vazio="Selecione" required />
+            <CampoSelect label="Setor" value={f.setorId} onChange={(e) => set("setorId", e.target.value)} opcoes={listas.setores} vazio="Selecione" required />
+          </div>
+          <Erro>{erro}</Erro>
+          <div className="js-actions">
+            <button type="submit" className="js-btn">{f.id ? "Salvar" : "Cadastrar líder"}</button>
+            {f.id && <button type="button" className="js-btn js-btn--secondary" onClick={() => setF(LIDER_VAZIO)}>Cancelar edição</button>}
+          </div>
+        </form>
       </div>
     </div>
   );

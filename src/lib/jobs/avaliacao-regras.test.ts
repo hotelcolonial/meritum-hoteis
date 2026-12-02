@@ -75,3 +75,17 @@ describe("anonimato (mínimo de 5 respostas)", () => {
     expect(resultadoDoRecorte([])).toEqual({ oculto: true });
   });
 });
+
+describe("notasDeMedias (modo Supabase: o banco devolve só as médias)", () => {
+  it("dá o mesmo resultado que calcular resposta a resposta", async () => {
+    const { notasDeMedias, notasPorDimensao } = await import("./avaliacao-regras");
+    const { PERGUNTAS } = await import("./questionario");
+    const respostas = [1, 2, 3, 4, 5, 2, 4].flatMap((base, i) => PERGUNTAS.map((p, j) => ({ perguntaId: p.id, valor: ((base + i + j) % 5) + 1 })));
+    const medias: Record<string, number> = {};
+    for (const p of PERGUNTAS) {
+      const v = respostas.filter((r) => r.perguntaId === p.id).map((r) => r.valor);
+      medias[p.id] = v.reduce((a, b) => a + b, 0) / v.length;
+    }
+    expect(notasDeMedias(medias)).toEqual(notasPorDimensao(respostas));
+  });
+});

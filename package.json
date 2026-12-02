@@ -7,19 +7,28 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:supabase": "vitest run --config vitest.supabase.config.mts",
+    "jobs:migrations": "node scripts/aplicar-migrations.mjs",
+    "jobs:criar-admin": "node scripts/criar-admin.mjs"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "hash-wasm": "^4.13.0",
     "next": "16.4.6",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "pg": "^8.23.1",
     "typescript": "^5",
     "vitest": "4.1.12"
   }

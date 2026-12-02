@@ -16,6 +16,7 @@ export type Unidade = { id: ID; nome: string };
 export type Setor = { id: ID; nome: string };
 
 export type Lider = { id: ID; nome: string; unidadeId: ID; setorId: ID; cargo: string };
+export type LiderInput = Omit<Lider, "id">;
 
 export type Colaborador = {
   id: ID;

@@ -64,3 +64,25 @@ export function resultadoDoRecorte(respostas: RespostaCalculo[]): Recorte {
   if (respondentes < MIN_RESPOSTAS) return { oculto: true };
   return { oculto: false, respondentes, dimensoes: notasPorDimensao(respostas) };
 }
+
+/**
+ * Mesmo cálculo de notasPorDimensao, a partir das MÉDIAS por pergunta (o que o banco devolve no modo Supabase:
+ * nunca as respostas individuais). Como todas as perguntas são obrigatórias, cada pergunta tem o mesmo número de
+ * respostas e a média das notas é a nota da média (pontuar é linear).
+ */
+export function notasDeMedias(medias: Record<string, number>): NotaDimensao[] {
+  const soma = new Map<string, { total: number; n: number }>();
+  for (const [perguntaId, media] of Object.entries(medias)) {
+    const p = PERGUNTA_POR_ID.get(perguntaId);
+    if (!p || typeof media !== "number") continue;
+    const s = soma.get(p.dimensaoId) ?? { total: 0, n: 0 };
+    s.total += pontuar(media, p.negativa);
+    s.n += 1;
+    soma.set(p.dimensaoId, s);
+  }
+  return DIMENSOES.filter((d) => soma.has(d.id)).map((d) => {
+    const s = soma.get(d.id)!;
+    const nota = Math.round(s.total / s.n);
+    return { id: d.id, nome: d.nome, nota, risco: nivelRisco(nota) };
+  });
+}

@@ -14,6 +14,10 @@ export default function AdminLogin() {
   const [email, setEmail] = useState(jobsModoDemo ? DEMO_ACESSOS.rh : "");
   const [senha, setSenha] = useState(jobsModoDemo ? DEMO_ACESSOS.senha : "");
   const [erro, setErro] = useState("");
+  // Senha temporária: troca obrigatória antes de entrar
+  const [trocar, setTrocar] = useState(false);
+  const [nova, setNova] = useState("");
+  const [confirma, setConfirma] = useState("");
   const [enviando, setEnviando] = useState(false);
 
   useEffect(() => {
@@ -26,8 +30,22 @@ export default function AdminLogin() {
     setEnviando(true);
     const s = await getRepo().loginInterno(email, senha);
     setEnviando(false);
-    if (s) ir(ROUTES.jobsAdminPainel);
+    if (s && "trocarSenha" in s) setTrocar(true);
+    else if (s) ir(ROUTES.jobsAdminPainel);
     else setErro("E-mail ou senha inválidos.");
+  };
+
+  const trocarSenha = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro("");
+    if (nova.length < 8) { setErro("A senha precisa ter pelo menos 8 caracteres."); return; }
+    if (nova !== confirma) { setErro("As senhas não são iguais."); return; }
+    if (nova === senha) { setErro("A nova senha precisa ser diferente da temporária."); return; }
+    setEnviando(true);
+    const s = await getRepo().trocarSenhaInterna?.(email, senha, nova);
+    setEnviando(false);
+    if (s) ir(ROUTES.jobsAdminPainel);
+    else { setErro("Não foi possível trocar a senha. Entre de novo."); setTrocar(false); setSenha(""); }
   };
 
   const usarTeste = (quem: "rh" | "diretoria") => {
@@ -41,6 +59,18 @@ export default function AdminLogin() {
       <TopBar titulo="Acesso interno" />
       <main className="js-auth">
         <div className="js-card js-auth__card">
+          {trocar ? (
+            <>
+              <h1 className="js-h1">Crie uma nova senha</h1>
+              <p className="js-sub">Você entrou com uma senha temporária. Crie a sua para continuar.</p>
+              <form className="js-form" onSubmit={trocarSenha} noValidate>
+                <Campo label="Nova senha" type="password" autoComplete="new-password" minLength={8} value={nova} onChange={(e) => setNova(e.target.value)} dica="Mínimo de 8 caracteres." required />
+                <Campo label="Confirme a senha" type="password" autoComplete="new-password" value={confirma} onChange={(e) => setConfirma(e.target.value)} required />
+                <Erro>{erro}</Erro>
+                <button type="submit" className="js-btn js-btn--block" disabled={enviando}>{enviando ? "Salvando..." : "Salvar senha e entrar"}</button>
+              </form>
+            </>
+          ) : (<>
           <h1 className="js-h1">Acesso interno</h1>
           <p className="js-sub">Painel do RH e da Diretoria.</p>
           <form className="js-form" onSubmit={entrar} noValidate>
@@ -49,6 +79,7 @@ export default function AdminLogin() {
             <Erro>{erro}</Erro>
             <button type="submit" className="js-btn js-btn--block" disabled={enviando}>{enviando ? "Entrando..." : "Entrar"}</button>
           </form>
+          </>)}
           {jobsModoDemo && (
             <div className="js-testaccess">
               <span>Acessos de teste:</span>
