@@ -830,6 +830,18 @@ textarea.js-input { height: auto; min-height: 96px; padding: 10px 12px; line-hei
 .js-empty { padding: 32px 16px; text-align: center; font-size: 14px; color: #6B7280; }
 .js-filters { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 12px; padding: 16px 20px; border-bottom: 1px solid #E5E7EB; }
 .js-filters--5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.js-filters--4 { grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); }
+/* Importação: revisão das linhas (cargo sem correspondência em amarelo claro; erro em vermelho claro) */
+.js-table tr.is-alerta td { background: #FFFBEB; }
+.js-table tr.is-erro td { background: #FEF2F2; }
+.js-input--sm { height: 34px; min-width: 160px; padding: 0 8px; font-size: 13px; }
+.js-block { display: block; margin-top: 4px; }
+label.js-btn.is-disabled { opacity: 0.5; cursor: not-allowed; }
+/* Código de ativação: monoespaçado, letras separadas */
+.js-codigo { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 15px; font-weight: 600; letter-spacing: 0.08em; color: #111827; }
+.js-input--codigo { height: 48px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 20px; letter-spacing: 0.2em; text-transform: uppercase; }
+.js-input--codigo::placeholder { color: #D1D5DB; }
+.js-codigos:focus { outline: none; }
 
 /* Menu de três pontos */
 .js-rowmenu { position: relative; display: inline-flex; }
@@ -904,7 +916,7 @@ button.js-tile { font: inherit; text-align: left; cursor: pointer; }
   .js-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .js-tiles { grid-template-columns: 1fr; }
   .js-detail { grid-template-columns: 1fr; }
-  .js-filters--5 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .js-filters--5, .js-filters--4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .js-shell { grid-template-columns: minmax(0, 1fr); }
   .js-menubtn { display: inline-flex; }
   /* Menu lateral vira gaveta */
@@ -927,7 +939,7 @@ button.js-tile { font: inherit; text-align: left; cursor: pointer; }
   .js-auth { padding: 32px 16px 48px; }
   .js-auth__card { padding: 24px 20px; }
   .js-stats { grid-template-columns: 1fr; }
-  .js-filters, .js-filters--5, .js-grid2, .js-options, .js-receipt { grid-template-columns: 1fr; }
+  .js-filters, .js-filters--5, .js-filters--4, .js-grid2, .js-options, .js-receipt { grid-template-columns: 1fr; }
   .js-review { grid-template-columns: 1fr; }
   .js-review dt { padding-bottom: 0; border-bottom: 0; }
   .js-kv { grid-template-columns: 1fr; gap: 2px; }

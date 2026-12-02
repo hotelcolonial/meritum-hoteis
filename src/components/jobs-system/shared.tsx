@@ -224,7 +224,7 @@ export async function copiar(texto: string): Promise<boolean> {
 }
 
 /** Gera um arquivo para a pessoa salvar (comprovante, modelo CSV) */
-export function baixarArquivo(nome: string, conteudo: string, tipo = "text/plain;charset=utf-8") {
+export function baixarArquivo(nome: string, conteudo: BlobPart, tipo = "text/plain;charset=utf-8") {
   const url = URL.createObjectURL(new Blob([conteudo], { type: tipo }));
   const a = document.createElement("a");
   a.href = url;

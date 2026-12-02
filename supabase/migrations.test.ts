@@ -128,6 +128,95 @@ describe("migrations (banco em memória)", () => {
     }
   });
 
+  it("CPF opcional até a ativação (único quando existe); setor pelo cargo com os valores iniciais", async () => {
+    const a = (await q<{ id: string }>("insert into colaboradores (nome, unidade_id, setor_id, cargo) values ('Sem CPF 1', $1, $2, 'x') returning id", [unidade, setor]))[0].id;
+    await q("insert into colaboradores (nome, unidade_id, setor_id, cargo) values ('Sem CPF 2', $1, $2, 'x')", [unidade, setor]);
+    await expect(q("update colaboradores set cpf = '10000000000' where id = $1", [a])).rejects.toThrow(/unique|duplicate/);
+    await q("delete from colaboradores where nome like 'Sem CPF%'");
+    const c = (await q<{ cargos_setores: { termo: string; setor_id: string }[]; padrao: string }>("select cargos_setores, (select nome from setores where id = setor_padrao_id) as padrao from configuracoes"))[0];
+    expect(c.padrao).toBe("Administrativo");
+    const setores = new Map((await q<{ id: string; nome: string }>("select id, nome from setores")).map((s) => [s.id, s.nome]));
+    const de = (termo: string) => setores.get(c.cargos_setores.find((r) => r.termo === termo)!.setor_id);
+    expect([de("recepcionista"), de("camareira"), de("garçom"), de("eletricista")]).toEqual(["Recepção", "Governança", "Alimentos e Bebidas", "Manutenção"]);
+    // Salvar pela função: setor inexistente é recusado; o histórico registra a seção 'cargos'
+    const rh = (await q<{ id: string }>("select id from usuarios_internos where papel = 'rh'"))[0].id;
+    const mud = JSON.stringify([{ campo: "Recepção", de: "a", para: "b" }]);
+    await expect(q("select configuracoes_salvar($1, 'cargos', $2, $3)", [rh, JSON.stringify({ cargos_setores: [{ termo: "x", setor_id: lider }], setor_padrao_id: setor }), mud])).rejects.toThrow("cargos");
+    await q("select configuracoes_salvar($1, 'cargos', $2, $3)", [rh, JSON.stringify({ cargos_setores: [{ termo: "recepcionista", setor_id: setor }], setor_padrao_id: setor }), mud]);
+    expect((await q<{ n: number }>("select jsonb_array_length(cargos_setores)::int as n from configuracoes"))[0].n).toBe(1);
+    expect((await q<{ s: string }>("select secao as s from configuracoes_historico order by em desc limit 1"))[0].s).toBe("cargos");
+  });
+
+  it("código de ativação: só RH gera; vale uma vez; CPF único; vencido não vale; gerar de novo invalida o anterior", async () => {
+    const rh = (await q<{ id: string }>("select id from usuarios_internos where papel = 'rh'"))[0].id;
+    const dir = (await q<{ id: string }>("select id from usuarios_internos where papel = 'diretoria'"))[0].id;
+    const novo = async (nome: string) => (await q<{ id: string }>("insert into colaboradores (nome, unidade_id, setor_id, cargo) values ($1, $2, $3, 'x') returning id", [nome, unidade, setor]))[0].id;
+    const a = await novo("Ativa A"), b = await novo("Ativa B");
+    const h = (c: string) => c.repeat(64);
+    const gerar = (usuario: string, lista: [string, string][]) => q<{ d: string }>("select ativacao_gerar($1, $2)::text as d", [usuario, JSON.stringify(lista.map(([colaborador_id, codigo_hash]) => ({ colaborador_id, codigo_hash })))]);
+    await expect(gerar(dir, [[a, h("a")]])).rejects.toThrow("sem_permissao");
+    // Quem já tem senha não recebe código
+    await q("update colaboradores set senha_hash = 'x' where id = $1", [colaboradores[5]]);
+    await expect(gerar(rh, [[colaboradores[5], h("c")]])).rejects.toThrow("colaborador");
+    const validade = (await gerar(rh, [[a, h("a")], [b, h("b")]]))[0].d;
+    expect(validade).toBe((await q<{ d: string }>("select (carreiras_hoje() + 30)::text as d"))[0].d);
+    // Mesmo hash para duas pessoas: recusado (o servidor sorteia de novo)
+    await expect(gerar(rh, [[b, h("a")]])).rejects.toThrow(/unique|duplicate/);
+
+    const conferir = async (hash: string) => (await q<{ n: string | null }>("select ativacao_conferir($1) as n", [hash]))[0].n;
+    expect(await conferir(h("a"))).toBe("Ativa A");
+    expect(await conferir(h("f"))).toBeNull();
+    const aviso = (await q<{ v: string }>("select aviso_versao as v from configuracoes"))[0].v;
+    const concluir = (hash: string, cpf: string, versao = aviso) => q<{ id: string }>("select ativacao_concluir($1, $2, 'hash-senha', $3) as id", [hash, cpf, versao]);
+    await expect(concluir(h("a"), "52998224725", "0.1")).rejects.toThrow("aviso");
+    // CPF de outra pessoa: recusado, e o código continua valendo
+    await expect(concluir(h("a"), "10000000000")).rejects.toThrow("cpf_duplicado");
+    expect((await concluir(h("a"), "52998224725"))[0].id).toBe(a);
+    const colab = (await q("select cpf, senha_hash, troca_senha, aviso_privacidade_versao from colaboradores where id = $1", [a]))[0];
+    expect(colab).toEqual({ cpf: "52998224725", senha_hash: "hash-senha", troca_senha: false, aviso_privacidade_versao: aviso });
+    // Usado: não serve de novo (nem para conferir)
+    await expect(concluir(h("a"), "11144477735")).rejects.toThrow("codigo");
+    expect(await conferir(h("a"))).toBeNull();
+
+    // Cadastro que já tem CPF: precisa ser o mesmo
+    await q("update colaboradores set cpf = '11144477735' where id = $1", [b]);
+    await expect(concluir(h("b"), "39053344705")).rejects.toThrow("cpf_diferente");
+    // Gerar de novo invalida o anterior
+    await gerar(rh, [[b, h("d")]]);
+    expect(await conferir(h("b"))).toBeNull();
+    // Vencido: não vale
+    await q("update codigos_ativacao set expira_em = carreiras_hoje() - 1 where colaborador_id = $1", [b]);
+    expect(await conferir(h("d"))).toBeNull();
+    await expect(concluir(h("d"), "11144477735")).rejects.toThrow("codigo");
+    // Desativado também não
+    await q("update codigos_ativacao set expira_em = carreiras_hoje() where colaborador_id = $1", [b]);
+    await q("update colaboradores set ativo = false where id = $1", [b]);
+    expect(await conferir(h("d"))).toBeNull();
+    await q("delete from colaboradores where id = any($1)", [[a, b]]);
+    await q("update colaboradores set senha_hash = null where id = $1", [colaboradores[5]]);
+    expect((await q("select 1 from codigos_ativacao")).length).toBe(0);
+  });
+
+  it("limite do código de ativação: 5 erros no mesmo endereço bloqueiam; 30 no total bloqueiam todos", async () => {
+    const falhas = [];
+    for (let i = 0; i < 5; i++) falhas.push((await q<{ b: boolean }>("select ativacao_falhou('ip1') as b"))[0].b);
+    expect(falhas).toEqual([false, false, false, false, true]);
+    expect((await q<{ b: boolean }>("select ativacao_bloqueada('ip1') as b"))[0].b).toBe(true);
+    expect((await q<{ b: boolean }>("select ativacao_bloqueada('ip2') as b"))[0].b).toBe(false);
+    // Endereços diferentes, 30 erros no total: bloqueia todos
+    for (let i = 0; i < 25; i++) await q("select ativacao_falhou($1)", [`ipx${i}`]);
+    expect((await q<{ b: boolean }>("select ativacao_bloqueada('ip2') as b"))[0].b).toBe(true);
+    await q("delete from tentativas_login");
+  });
+
+  it("liderança: respostas de quem não tem líder não entram (nem como grupo)", async () => {
+    const c2 = (await q<{ id: string }>("insert into ciclos (titulo, inicio, fim, unidade_ids, status) values ('C2', '2026-01-01', '2026-12-31', array[$1::uuid], 'encerrado') returning id", [unidade]))[0].id;
+    for (let i = 0; i < 5; i++) await q("insert into respostas (ciclo_id, lider_id, unidade_id, setor_id, pergunta_id, valor) values ($1, null, $2, $3, 'lideranca_1', 4)", [c2, unidade, setor]);
+    expect((await q<{ r: unknown }>("select avaliacao_lideranca($1) as r", [c2]))[0].r).toEqual({ linhas: [], ha_ocultos: false });
+    // No resultado da unidade, contam normalmente
+    expect((await q<{ n: number }>("select (avaliacao_agregado($1, $2) ->> 'respondentes')::int as n", [c2, unidade]))[0].n).toBe(5);
+  });
+
   it("5 erros seguidos bloqueiam; acerto zera", async () => {
     const falhas = [];
     for (let i = 0; i < 5; i++) falhas.push((await q<{ b: boolean }>("select login_falhou('k') as b"))[0].b);
@@ -140,6 +229,11 @@ describe("migrations (banco em memória)", () => {
   it("service_role: não lê respostas, comentários nem tentativas; não apaga denúncias; executa as funções", async () => {
     await db.exec("set role service_role");
     try {
+      // Códigos de ativação: só se há código e até quando vale; o hash, nunca
+      await expect(q("select codigo_hash from public.codigos_ativacao")).rejects.toThrow(/permission denied/);
+      await expect(q("select * from public.codigos_ativacao")).rejects.toThrow(/permission denied/);
+      await q("select colaborador_id, expira_em from public.codigos_ativacao");
+      for (const sql of ["update public.codigos_ativacao set expira_em = current_date", "delete from public.codigos_ativacao", "insert into public.codigos_ativacao values (gen_random_uuid(), repeat('a', 64), current_date)"]) await expect(q(sql)).rejects.toThrow(/permission denied/);
       for (const t of ["respostas", "comentarios", "tentativas_login"]) await expect(q(`select * from public.${t}`)).rejects.toThrow(/permission denied/);
       await expect(q("delete from public.denuncias")).rejects.toThrow(/permission denied/);
       await expect(q("update public.auditoria_denuncia set detalhe = ''")).rejects.toThrow(/permission denied/);
@@ -154,7 +248,7 @@ describe("migrations (banco em memória)", () => {
 
   it("anon e authenticated: nenhuma tabela e nenhuma função", async () => {
     const tabelas = (await q<{ t: string }>("select tablename as t from pg_tables where schemaname = 'public'")).map((r) => r.t);
-    expect(tabelas.length).toBe(20);
+    expect(tabelas.length).toBe(21);
     for (const papel of ["anon", "authenticated"]) {
       await db.exec(`set role ${papel}`);
       try {

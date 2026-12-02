@@ -11,12 +11,16 @@ import {
 } from "./denuncia-regras";
 import { MIN_RESPOSTAS, contarRespondentes, notasPorDimensao, resultadoDoRecorte } from "./avaliacao-regras";
 import {
-  CONFIG_INICIAL, ERRO_CICLO_ABERTO, QUESTIONARIO_INICIAL, mudancasCanal, mudancasPrivacidade, proximaVersaoAviso, validarCanal,
-  validarPrivacidade, validarQuestionario, type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
+  CONFIG_INICIAL, ERRO_CICLO_ABERTO, QUESTIONARIO_INICIAL, REGRAS_CARGO_INICIAIS, SETOR_PADRAO_INICIAL, mudancasCanal, mudancasCargos,
+  mudancasPrivacidade, proximaVersaoAviso, validarCanal, validarCargos, validarPrivacidade, validarQuestionario,
+  type ConfigCargos, type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
 } from "./configuracoes";
+import {
+  CODIGO_VALIDADE_DIAS, ERRO_BLOQUEADO, ERRO_CODIGO, aleatorioNavegador, gerarCodigo, normalizarCodigo, type CodigoAtivacao,
+} from "./ativacao";
 import { COMENTARIO_MAX, NOME_DIMENSAO, perguntasDe, questionarioAtivo, type Dimensao } from "./questionario";
 import {
-  ACOES_SEED, AUDITORIA_SEED, COLABORADORES, seedAvaliacoes, seedVagas, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
+  ACOES_SEED, AUDITORIA_SEED, CODIGOS_DEMO, COLABORADORES, seedAvaliacoes, seedVagas, DEMO_SENHA, INTERNOS, LIDERES, MENSAGENS_SEED, NOTAS_SEED, seedDenunciasEmDatas,
   SETORES, UNIDADES,
 } from "./demo-seed";
 import type { JobsRepo, LoginColaboradorResultado, Salvar } from "./repo";
@@ -32,7 +36,7 @@ import {
 
 const P = "mn_jobs_demo_";
 /** Muda quando o formato dos dados fictícios mudar: força recarregar o seed */
-const VERSAO = "6";
+const VERSAO = "7";
 
 const K = {
   versao: P + "versao",
@@ -44,6 +48,12 @@ const K = {
   senhas: P + "senhas",
   /** colaboradorId -> ciência do Aviso de Privacidade (versão e data) */
   avisos: P + "avisos_privacidade",
+  /** colaboradorId -> hash do código de ativação e validade (o código em si, nunca) */
+  codigos: P + "codigos_ativacao",
+  /** Erros de código de ativação neste navegador (limite de tentativas) */
+  tentativasAtivacao: P + "tentativas_ativacao",
+  /** Setor pelo cargo (Configurações) */
+  cargos: P + "cargos_setores",
   internos: P + "internos",
   senhasInternas: P + "senhas_internas",
   denuncias: P + "denuncias",
@@ -102,6 +112,7 @@ function hash(texto: string): string {
   return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
 }
 const hashSenha = (id: ID, senha: string) => hash(`mn:${id}:${senha}`);
+const hashCodigo = (codigo: string) => hash(`mn:ativacao:${codigo}`);
 
 const novoId = (prefixo: string) => `${prefixo}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 const normalizar = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -138,6 +149,11 @@ function carregarSeed() {
   gravar(K.questionario, [{ versao: 1, dimensoes: QUESTIONARIO_INICIAL, criadaEm: momento(90) }] satisfies QuestionarioVersao[]);
   gravar(K.configHistorico, []);
   apagar(K.avisos);
+  const validade = somarDias(agora, CODIGO_VALIDADE_DIAS);
+  gravar(K.codigos, Object.fromEntries(Object.entries(CODIGOS_DEMO).map(([id, codigo]) => [id, { hash: hashCodigo(codigo), expiraEm: validade }])));
+  apagar(K.tentativasAtivacao);
+  const setorPorNome = (nome: string) => SETORES.find((s) => s.nome === nome)!.id;
+  gravar(K.cargos, { regras: REGRAS_CARGO_INICIAIS.map(([termo, setor]) => ({ termo, setorId: setorPorNome(setor) })), setorPadraoId: setorPorNome(SETOR_PADRAO_INICIAL) } satisfies ConfigCargos);
   gravar(K.versao, VERSAO);
 }
 
@@ -159,9 +175,12 @@ const podeEditar = () => sessaoInterna()?.papel === "rh";
 /** Confere CPF, campos obrigatórios e referências (unidade, setor, líder). Devolve a mensagem de erro ou null. */
 function validar(d: ColaboradorInput, outroId?: ID): string | null {
   if (!d.nome.trim()) return "Informe o nome.";
-  if (!cpfValido(d.cpf)) return "CPF inválido.";
-  const cpf = soDigitos(d.cpf);
-  if (colaboradores().some((c) => c.cpf === cpf && c.id !== outroId)) return "Já existe um colaborador com este CPF.";
+  // CPF opcional (quem foi importado sem CPF informa no primeiro acesso); quando existe, válido e único
+  if (d.cpf) {
+    if (!cpfValido(d.cpf)) return "CPF inválido.";
+    const cpf = soDigitos(d.cpf);
+    if (colaboradores().some((c) => c.cpf === cpf && c.id !== outroId)) return "Já existe um colaborador com este CPF.";
+  }
   if (!ler<Unidade[]>(K.unidades, []).some((u) => u.id === d.unidadeId)) return "Unidade inválida.";
   if (!ler<Setor[]>(K.setores, []).some((s) => s.id === d.setorId)) return "Setor inválido.";
   if (d.liderId && !ler<Lider[]>(K.lideres, []).some((l) => l.id === d.liderId)) return "Líder inválido.";
@@ -173,7 +192,7 @@ function validar(d: ColaboradorInput, outroId?: ID): string | null {
 const limpar = (d: ColaboradorInput): ColaboradorInput => ({
   ...d,
   nome: d.nome.trim(),
-  cpf: soDigitos(d.cpf),
+  cpf: d.cpf ? soDigitos(d.cpf) || null : null,
   cargo: d.cargo.trim(),
   liderId: d.liderId || null,
   dataAdmissao: d.dataAdmissao || null,
@@ -283,6 +302,45 @@ const dimsDoCiclo = (c: Ciclo): Dimensao[] => questionarios().find((q) => q.vers
 const avisos = () => ler<Record<ID, { versao: string; cienciaEm: string }>>(K.avisos, {});
 const registrarCiencia = (id: ID, versao: string) => gravar(K.avisos, { ...avisos(), [id]: { versao, cienciaEm: hoje() } });
 const SO_RH_CONFIG = { ok: false as const, erro: "Só o RH pode alterar as configurações." };
+const cargos = () => ler<ConfigCargos>(K.cargos, { regras: [], setorPadraoId: "st_adm" });
+
+/* ----- Código de ativação ----- */
+type CodigoGuardado = { hash: string; expiraEm: string };
+const codigos = () => ler<Record<ID, CodigoGuardado>>(K.codigos, {});
+/** Com o código de ativação (vale enquanto o cadastro está ativo, sem senha e dentro da validade) */
+const comCodigo = (c: Colaborador): Colaborador => ({ ...c, codigoExpiraEm: c.senhaDefinida ? null : codigos()[c.id]?.expiraEm ?? null });
+function donoDoCodigo(digitado: string): Colaborador | null {
+  const codigo = normalizarCodigo(digitado);
+  if (!codigo) return null;
+  const h = hashCodigo(codigo);
+  const entrada = Object.entries(codigos()).find(([, v]) => v.hash === h && v.expiraEm >= hoje());
+  const c = entrada && colaboradores().find((x) => x.id === entrada[0]);
+  return c && c.ativo && !c.senhaDefinida ? c : null;
+}
+/** Gera códigos para os colaboradores (substitui os anteriores) e devolve a lista que o RH vê uma vez */
+function gerarCodigos(lista: Colaborador[]): CodigoAtivacao[] {
+  const guardados = codigos();
+  const usados = new Set(Object.values(guardados).map((v) => v.hash));
+  const expiraEm = somarDias(hoje(), CODIGO_VALIDADE_DIAS);
+  const saida = lista.map((c) => {
+    let codigo = gerarCodigo(aleatorioNavegador);
+    while (usados.has(hashCodigo(codigo))) codigo = gerarCodigo(aleatorioNavegador);
+    usados.add(hashCodigo(codigo));
+    guardados[c.id] = { hash: hashCodigo(codigo), expiraEm };
+    return { colaboradorId: c.id, nome: c.nome, setor: nomeSetor(c.setorId) ?? "", codigo, expiraEm };
+  });
+  gravar(K.codigos, guardados);
+  return saida;
+}
+/** Limite de tentativas (demo: por navegador): 5 erros seguidos bloqueiam por 15 minutos */
+type Tentativas = { falhas: number; bloqueadoAte: number | null };
+const tentativas = () => ler<Tentativas>(K.tentativasAtivacao, { falhas: 0, bloqueadoAte: null });
+const ativacaoBloqueada = () => (tentativas().bloqueadoAte ?? 0) > Date.now();
+function ativacaoFalhou() {
+  const t = tentativas();
+  const falhas = t.bloqueadoAte ? 1 : t.falhas + 1;
+  gravar(K.tentativasAtivacao, { falhas, bloqueadoAte: falhas >= 5 ? Date.now() + 15 * 60_000 : null });
+}
 
 function registrarConfig(secao: SecaoConfig, mudancas: Mudanca[]) {
   const s = sessaoInterna();
@@ -375,14 +433,35 @@ export const demoRepo: JobsRepo = {
     return { ok: true, sessao };
   },
 
-  async definirSenha(cpf, dataAdmissao, senha, avisoVersao) {
+  async conferirCodigoAtivacao(codigo) {
     garantirSeed();
-    const lista = colaboradores();
-    const c = lista.find((x) => x.cpf === soDigitos(cpf));
-    if (!c || !c.ativo || c.senhaDefinida || !c.dataAdmissao || c.dataAdmissao !== dataAdmissao || senha.length < 8 || avisoVersao !== config().avisoVersao) return { ok: false };
+    if (ativacaoBloqueada()) return { ok: false, motivo: "bloqueado" };
+    const c = donoDoCodigo(codigo);
+    if (!c) {
+      ativacaoFalhou();
+      return { ok: false, motivo: ativacaoBloqueada() ? "bloqueado" : "invalido" };
+    }
+    return { ok: true, nome: c.nome };
+  },
+
+  async ativarConta({ codigo, cpf: cpfDigitado, senha, avisoVersao }) {
+    garantirSeed();
+    if (ativacaoBloqueada()) return { ok: false, erro: ERRO_BLOQUEADO };
+    const c = donoDoCodigo(codigo);
+    if (!c) { ativacaoFalhou(); return { ok: false, erro: ERRO_CODIGO }; }
+    const cpf = soDigitos(cpfDigitado);
+    if (!cpfValido(cpf)) return { ok: false, erro: "CPF inválido. Confira os números." };
+    if (avisoVersao !== config().avisoVersao) return { ok: false, erro: "Confirme a leitura do Aviso de Privacidade atual." };
+    if (senha.length < 8) return { ok: false, erro: "A senha precisa ter pelo menos 8 caracteres." };
+    if (c.cpf && c.cpf !== cpf) { ativacaoFalhou(); return { ok: false, erro: "Este CPF não confere com o seu cadastro. Fale com o RH." }; }
+    if (colaboradores().some((x) => x.cpf === cpf && x.id !== c.id)) { ativacaoFalhou(); return { ok: false, erro: "Já existe um cadastro com este CPF. Fale com o RH." }; }
     registrarCiencia(c.id, avisoVersao);
     gravar(K.senhas, { ...ler<Record<ID, string>>(K.senhas, {}), [c.id]: hashSenha(c.id, senha) });
-    gravar(K.colaboradores, lista.map((x) => (x.id === c.id ? { ...x, senhaDefinida: true } : x)));
+    gravar(K.colaboradores, colaboradores().map((x) => (x.id === c.id ? { ...x, cpf, senhaDefinida: true } : x)));
+    // Usado: não serve de novo
+    const { [c.id]: _usado, ...resto } = codigos();
+    void _usado;
+    gravar(K.codigos, resto);
     const sessao = { colaboradorId: c.id, nome: c.nome };
     gravar(K.sessaoColab, sessao, "session");
     return { ok: true, sessao };
@@ -476,7 +555,9 @@ export const demoRepo: JobsRepo = {
     return colaboradores()
       .filter((c) => !filtro.unidadeId || c.unidadeId === filtro.unidadeId)
       .filter((c) => !filtro.setorId || c.setorId === filtro.setorId)
-      .filter((c) => !busca || normalizar(c.nome).includes(busca) || normalizar(c.cargo).includes(busca) || (buscaCpf.length >= 3 && c.cpf.includes(buscaCpf)))
+      .filter((c) => !filtro.liderId || (filtro.liderId === "sem" ? !c.liderId : c.liderId === filtro.liderId))
+      .filter((c) => !busca || normalizar(c.nome).includes(busca) || normalizar(c.cargo).includes(busca) || (buscaCpf.length >= 3 && !!c.cpf?.includes(buscaCpf)))
+      .map(comCodigo)
       .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
   },
 
@@ -491,11 +572,13 @@ export const demoRepo: JobsRepo = {
     if (id) {
       const atual = lista.find((c) => c.id === id);
       if (!atual) return { ok: false, erro: "Colaborador não encontrado." };
+      // Quem já ativou o acesso entra com o CPF: não fica sem ele
+      if (atual.senhaDefinida && !d.cpf) return { ok: false, erro: "Quem já ativou o acesso precisa ter CPF." };
       const novo: Colaborador = { ...atual, ...d };
       gravar(K.colaboradores, lista.map((c) => (c.id === id ? novo : c)));
-      return { ok: true, valor: novo };
+      return { ok: true, valor: comCodigo(novo) };
     }
-    const novo: Colaborador = { ...d, id: novoId("cb"), senhaDefinida: false };
+    const novo: Colaborador = { ...d, id: novoId("cb"), senhaDefinida: false, codigoExpiraEm: null };
     gravar(K.colaboradores, [...lista, novo]);
     return { ok: true, valor: novo };
   },
@@ -512,18 +595,28 @@ export const demoRepo: JobsRepo = {
 
   async importarColaboradores(linhas) {
     garantirSeed();
-    if (!podeEditar()) return { importados: 0, erros: linhas.map((_, i) => ({ linha: i + 1, erro: SEM_PERMISSAO.erro })) };
-    let importados = 0;
+    if (!podeEditar()) return { importados: 0, erros: linhas.map((_, i) => ({ linha: i + 1, erro: SEM_PERMISSAO.erro })), codigos: [] };
+    const novos: Colaborador[] = [];
     const erros: { linha: number; erro: string }[] = [];
-    for (const [i, linha] of linhas.entries()) {
+    for (const [i, linha] of linhas.slice(0, 2000).entries()) {
       const d = limpar(linha);
-      const erro = validar(d);
+      const erro = validar(d) ?? (!d.dataAdmissao ? "Informe a data de admissão." : null);
       if (erro) { erros.push({ linha: i + 1, erro }); continue; }
       // grava uma a uma: a validação seguinte já enxerga o CPF desta linha
-      gravar(K.colaboradores, [...colaboradores(), { ...d, id: novoId("cb"), senhaDefinida: false }]);
-      importados++;
+      const novo: Colaborador = { ...d, id: novoId("cb"), senhaDefinida: false, codigoExpiraEm: null };
+      gravar(K.colaboradores, [...colaboradores(), novo]);
+      novos.push(novo);
     }
-    return { importados, erros };
+    return { importados: novos.length, erros, codigos: gerarCodigos(novos) };
+  },
+
+  async gerarCodigoAtivacao(id) {
+    garantirSeed();
+    if (!podeEditar()) return SEM_PERMISSAO;
+    const c = colaboradores().find((x) => x.id === id);
+    if (!c) return { ok: false, erro: "Colaborador não encontrado." };
+    if (!c.ativo || c.senhaDefinida) return { ok: false, erro: "Só para colaborador ativo que ainda não ativou o acesso." };
+    return { ok: true, valor: gerarCodigos([c])[0] };
   },
 
   async resumo() {
@@ -833,8 +926,22 @@ export const demoRepo: JobsRepo = {
       config: config(),
       questionario: questionarioAtual(),
       cicloAberto: ciclos().find((c) => c.status === "aberto")?.titulo ?? null,
+      cargos: cargos(),
       historico: ler<RegistroConfig[]>(K.configHistorico, []),
     };
+  },
+
+  async salvarCargos(dados) {
+    garantirSeed();
+    if (!podeEditar()) return SO_RH_CONFIG;
+    const setores = ler<Setor[]>(K.setores, []);
+    const v = validarCargos(dados, setores);
+    if (!v.ok) return v;
+    const mudancas = mudancasCargos(cargos(), v.valor, setores);
+    if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+    gravar(K.cargos, v.valor);
+    registrarConfig("cargos", mudancas);
+    return { ok: true, valor: v.valor };
   },
 
   async salvarPrivacidade(dados) {

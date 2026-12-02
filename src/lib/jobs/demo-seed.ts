@@ -6,7 +6,7 @@ import { digitosVerificadores } from "./cpf";
 import { hoje, somarDias } from "./denuncia-regras";
 import { PERGUNTAS } from "./questionario";
 import type {
-  Acao, Categoria, Ciclo, Colaborador, ComentarioAvaliacao, Destino, EventoAuditoria, Lider, MensagemDenuncia, NotaInterna,
+  Acao, Categoria, Ciclo, Colaborador, ComentarioAvaliacao, Destino, EventoAuditoria, ID, Lider, MensagemDenuncia, NotaInterna,
   Participacao, Resposta, Setor, StatusDenuncia, Unidade, UsuarioInterno, Vaga,
 } from "./types";
 
@@ -50,8 +50,12 @@ const NOMES: [string, string][] = [
   ["Flávia Andrade Serpa", "Assistente Financeira"], ["Gustavo Neves Barreto", "Auxiliar de Almoxarifado"],
 ];
 
-/** Sem senha ainda (primeiro acesso pendente) */
+/**
+ * Ainda não ativaram o acesso: importados sem CPF (como a planilha real), cada um com um código de ativação
+ * conhecido na demo (CODIGOS_DEMO). O de índice 4 é o do botão "Primeiro acesso" da tela de login.
+ */
 const SEM_SENHA = new Set([4, 15, 27]);
+export const CODIGOS_DEMO: Record<ID, string> = { cb_05: "MRT247", cb_16: "PQW358", cb_28: "KHN629" };
 
 /** CPF fictício determinístico com dígitos verificadores válidos */
 function cpfFicticio(i: number): string {
@@ -71,7 +75,7 @@ export const COLABORADORES: Colaborador[] = NOMES.map(([nome, cargo], i) => {
   return {
     id: `cb_${String(i + 1).padStart(2, "0")}`,
     nome,
-    cpf: cpfFicticio(i),
+    cpf: SEM_SENHA.has(i) ? null : cpfFicticio(i),
     unidadeId: lider.unidadeId,
     setorId: lider.setorId,
     cargo,
@@ -79,6 +83,7 @@ export const COLABORADORES: Colaborador[] = NOMES.map(([nome, cargo], i) => {
     ativo: true,
     senhaDefinida: !SEM_SENHA.has(i),
     dataAdmissao: admissao(i),
+    codigoExpiraEm: null,
   };
 });
 
@@ -89,9 +94,12 @@ export const INTERNOS: UsuarioInterno[] = [
 
 /** Dicas mostradas nas telas de login do modo demo */
 export const DEMO_ACESSOS = {
-  cpf: COLABORADORES[0].cpf,
-  cpfPrimeiroAcesso: COLABORADORES[4].cpf,
-  admissaoPrimeiroAcesso: COLABORADORES[4].dataAdmissao as string,
+  cpf: COLABORADORES[0].cpf as string,
+  /** Código de ativação do primeiro acesso (Eduarda, Recepção) */
+  codigoPrimeiroAcesso: CODIGOS_DEMO.cb_05,
+  nomePrimeiroAcesso: COLABORADORES[4].nome,
+  /** CPF fictício válido e livre, para o primeiro acesso da demo */
+  cpfNovo: "52998224725",
   rh: "rh@demo.com",
   diretoria: "diretoria@demo.com",
   senha: DEMO_SENHA,

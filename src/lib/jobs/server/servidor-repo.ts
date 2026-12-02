@@ -13,9 +13,10 @@ import {
 } from "../denuncia-regras";
 import { notasDeMedias } from "../avaliacao-regras";
 import {
-  ERRO_CICLO_ABERTO, mudancasCanal, mudancasPrivacidade, validarCanal, validarPrivacidade, validarQuestionario,
-  type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
+  ERRO_CICLO_ABERTO, mudancasCanal, mudancasCargos, mudancasPrivacidade, validarCanal, validarCargos, validarPrivacidade, validarQuestionario,
+  type ConfigCargos, type Configuracoes, type Mudanca, type QuestionarioVersao, type RegistroConfig, type SecaoConfig,
 } from "../configuracoes";
+import { ERRO_BLOQUEADO, ERRO_CODIGO, gerarCodigo, normalizarCodigo, type CodigoAtivacao } from "../ativacao";
 import { COMENTARIO_MAX, NOME_DIMENSAO, perguntasDe, questionarioAtivo, type Dimensao } from "../questionario";
 import { METODOS } from "../http-repo";
 import type { JobsRepo, LoginColaboradorResultado, LoginInternoResultado, Salvar } from "../repo";
@@ -27,7 +28,7 @@ import {
   type SessaoInterna, type Setor, type StatusAcao, type StatusDenuncia, type Unidade, type Vaga, type VagaPublica,
 } from "../types";
 import {
-  chaveTentativa, confereSenha, COOKIE_COLABORADOR, COOKIE_INTERNO, cookieApagar, cookieSessao, hashSenha, hashToken, hojeBrasil,
+  chaveTentativa, confereSenha, COOKIE_COLABORADOR, COOKIE_INTERNO, cookieApagar, cookieSessao, hashCodigoAtivacao, hashSenha, hashToken, hojeBrasil,
   momentoBrasil, novoToken, randomInt, SENHA_MAX, SENHA_MIN, senhaTemporaria, SESSAO_HORAS,
 } from "./seguranca";
 import { db, ErroBanco, ok } from "./supabase";
@@ -45,6 +46,8 @@ export type Contexto = {
   colab?: ColabSessao | null;
   interno?: InternoSessao | null;
   cache?: { unidades: Unidade[]; setores: Setor[] };
+  /** Endereço de rede (só para o limite de tentativas do código de ativação; vira HMAC, nunca é gravado) */
+  endereco?: string;
 };
 
 /* ---------- Conferência dos argumentos (vêm da rede) ---------- */
@@ -64,11 +67,12 @@ const SESSAO_EXPIRADA = { ok: false as const, erro: "Sessão expirada. Entre de 
 
 /* ---------- Mapeamentos (banco → telas) ---------- */
 
-type ColabRow = { id: ID; nome: string; cpf: string; unidade_id: ID; setor_id: ID; cargo: string; lider_id: ID | null; ativo: boolean; data_admissao: Data | null; senha_hash?: string | null; senha_definida?: boolean };
+type ColabRow = { id: ID; nome: string; cpf: string | null; unidade_id: ID; setor_id: ID; cargo: string; lider_id: ID | null; ativo: boolean; data_admissao: Data | null; senha_hash?: string | null; senha_definida?: boolean };
 const COLAB_COLS = "id, nome, cpf, unidade_id, setor_id, cargo, lider_id, ativo, data_admissao, senha_hash";
-const paraColaborador = (r: ColabRow): Colaborador => ({
+/** codigoExpiraEm: validade do código de ativação (codigos_ativacao.expira_em; o hash, o servidor nem lê) */
+const paraColaborador = (r: ColabRow, codigoExpiraEm: Data | null = null): Colaborador => ({
   id: r.id, nome: r.nome, cpf: r.cpf, unidadeId: r.unidade_id, setorId: r.setor_id, cargo: r.cargo, liderId: r.lider_id,
-  ativo: r.ativo, dataAdmissao: r.data_admissao, senhaDefinida: !!r.senha_hash,
+  ativo: r.ativo, dataAdmissao: r.data_admissao, senhaDefinida: !!r.senha_hash, codigoExpiraEm: r.senha_hash ? null : codigoExpiraEm,
 });
 
 type LiderRow = { id: ID; nome: string; unidade_id: ID; setor_id: ID; cargo: string };
@@ -209,9 +213,12 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
 
   async function validarColaborador(d: ColaboradorInput, outroId?: ID): Promise<string | null> {
     if (!d.nome) return "Informe o nome.";
-    if (!cpfValido(d.cpf)) return "CPF inválido.";
-    const outro = ok(await db().from("colaboradores").select("id").eq("cpf", d.cpf).maybeSingle()) as { id: ID } | null;
-    if (outro && outro.id !== outroId) return "Já existe um colaborador com este CPF.";
+    // CPF opcional (quem foi importado sem CPF informa no primeiro acesso); quando existe, válido e único
+    if (d.cpf) {
+      if (!cpfValido(d.cpf)) return "CPF inválido.";
+      const outro = ok(await db().from("colaboradores").select("id").eq("cpf", d.cpf).maybeSingle()) as { id: ID } | null;
+      if (outro && outro.id !== outroId) return "Já existe um colaborador com este CPF.";
+    }
     if (!(await nomeUnidade(d.unidadeId))) return "Unidade inválida.";
     if (!(await nomeSetor(d.setorId))) return "Setor inválido.";
     if (d.liderId && !(ok(await db().from("lideres").select("id").eq("id", d.liderId).maybeSingle()))) return "Líder inválido.";
@@ -222,8 +229,8 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
   function limparColaborador(v: unknown): ColaboradorInput {
     const d = obj(v);
     return {
-      nome: txt(d.nome, 200).trim(),
-      cpf: soDigitos(txt(d.cpf, 20)),
+      nome: txt(d.nome, 200).trim().replace(/\s+/g, " "),
+      cpf: soDigitos(txt(d.cpf, 20)) || null,
       unidadeId: uid(d.unidadeId) ?? "",
       setorId: uid(d.setorId) ?? "",
       cargo: txt(d.cargo, 200).trim(),
@@ -236,6 +243,33 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
   const colunasColab = (d: ColaboradorInput) => ({
     nome: d.nome, cpf: d.cpf, unidade_id: d.unidadeId, setor_id: d.setorId, cargo: d.cargo, lider_id: d.liderId, ativo: d.ativo, data_admissao: d.dataAdmissao,
   });
+
+  /* ----- Código de ativação ----- */
+  const chaveAtivacao = () => chaveTentativa("ativacao", ctx.endereco ?? "");
+  const ativacaoBloqueada = async () => ok(await db().rpc("ativacao_bloqueada", { p_chave: chaveAtivacao() })) as boolean;
+  const ativacaoFalhou = async () => { ok(await db().rpc("ativacao_falhou", { p_chave: chaveAtivacao() })); };
+  const validades = async (ids?: ID[]) => {
+    let q = db().from("codigos_ativacao").select("colaborador_id, expira_em");
+    if (ids) q = q.in("colaborador_id", ids);
+    return new Map((ok(await q) as { colaborador_id: ID; expira_em: Data }[]).map((c) => [c.colaborador_id, c.expira_em]));
+  };
+
+  /**
+   * Gera códigos para os colaboradores (substitui os anteriores) numa só chamada ao banco, que confere o papel e grava
+   * só os hashes. Hash repetido (raríssimo): sorteia de novo. Devolve a lista que o RH vê uma vez.
+   */
+  async function gerarCodigos(u: InternoSessao, lista: { id: ID; nome: string; setor_id: ID }[]): Promise<CodigoAtivacao[]> {
+    for (let tentativa = 0; ; tentativa++) {
+      const codigos = lista.map((c) => ({ c, codigo: gerarCodigo(randomInt) }));
+      if (new Set(codigos.map((x) => x.codigo)).size !== codigos.length) continue;
+      const r = await db().rpc("ativacao_gerar", {
+        p_usuario: u.id, p_codigos: codigos.map(({ c, codigo }) => ({ colaborador_id: c.id, codigo_hash: hashCodigoAtivacao(codigo) })),
+      });
+      if (r.error?.code === "23505" && tentativa < 3) continue;
+      const expiraEm = ok(r) as Data;
+      return Promise.all(codigos.map(async ({ c, codigo }) => ({ colaboradorId: c.id, nome: c.nome, setor: (await nomeSetor(c.setor_id)) ?? "", codigo, expiraEm })));
+    }
+  }
 
   /* ----- Denúncias ----- */
   const DEN_COLS = "id, protocolo, senha_hash, categoria, unidade_id, setor_id, quando_data, quando_frequente, descricao, envolvidos, testemunhas, destino, status, historico, identificacao, colaborador_id, criada_em, primeiro_retorno_em, encerrada_em, resposta_final";
@@ -348,6 +382,10 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
     configCache ??= paraConfig(ok(await db().from("configuracoes").select("*").eq("id", 1).single()) as ConfigRow);
     return configCache;
   }
+  async function cargosConfig(): Promise<ConfigCargos> {
+    const r = ok(await db().from("configuracoes").select("cargos_setores, setor_padrao_id").eq("id", 1).single()) as { cargos_setores: { termo: string; setor_id: ID }[]; setor_padrao_id: ID };
+    return { regras: r.cargos_setores.map((x) => ({ termo: x.termo, setorId: x.setor_id })), setorPadraoId: r.setor_padrao_id };
+  }
   async function questionarioAtual(): Promise<QuestionarioVersao> {
     const r = ok(await db().from("questionario_versoes").select("versao, dimensoes, criada_em").order("versao", { ascending: false }).limit(1).single()) as { versao: number; dimensoes: Dimensao[]; criada_em: string };
     return { versao: r.versao, dimensoes: r.dimensoes, criadaEm: r.criada_em };
@@ -421,25 +459,39 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
     },
 
-    async definirSenha(cpfArg, admissaoArg, senhaArg, avisoArg) {
-      const cpf = soDigitos(txt(cpfArg, 20));
-      const senha = txt(senhaArg, SENHA_MAX + 1);
-      const chave = chaveTentativa("cpf", cpf);
-      if (await bloqueado(chave)) return { ok: false };
-      const c = await colabPorCpf(cpf);
-      if (!c || !c.ativo || c.senha_hash || !c.data_admissao || c.data_admissao !== dataOk(admissaoArg)) {
-        await falhou(chave);
-        return { ok: false };
+    async conferirCodigoAtivacao(codigoArg) {
+      if (await ativacaoBloqueada()) return { ok: false, motivo: "bloqueado" };
+      const codigo = normalizarCodigo(txt(codigoArg, 40));
+      const nome = codigo ? (ok(await db().rpc("ativacao_conferir", { p_hash: hashCodigoAtivacao(codigo) })) as string | null) : null;
+      if (!nome) {
+        await ativacaoFalhou();
+        return { ok: false, motivo: (await ativacaoBloqueada()) ? "bloqueado" : "invalido" };
       }
-      // Sem a ciência da versão atual do Aviso de Privacidade, não cria a senha
-      const versao = (await config()).avisoVersao;
-      if (!senhaNovaValida(senha) || avisoArg !== versao) return { ok: false };
-      // Só grava se ainda não havia senha (dois primeiros acessos ao mesmo tempo: só um vale)
-      const r = ok(await db().from("colaboradores").update({
-        senha_hash: await hashSenha(senha), troca_senha: false, ...cienciaAviso(versao),
-      }).eq("id", c.id).is("senha_hash", null).select("id")) as { id: ID }[];
-      if (!r.length) return { ok: false };
-      await acertou(chave);
+      // Acerto não zera o contador: senão, quem tem um código válido poderia alternar com tentativas
+      return { ok: true, nome };
+    },
+
+    async ativarConta(dadosArg) {
+      const d = obj(dadosArg);
+      if (await ativacaoBloqueada()) return { ok: false, erro: ERRO_BLOQUEADO };
+      const codigo = normalizarCodigo(txt(d.codigo, 40));
+      if (!codigo) { await ativacaoFalhou(); return { ok: false, erro: ERRO_CODIGO }; }
+      const cpf = soDigitos(txt(d.cpf, 20));
+      const senha = txt(d.senha, SENHA_MAX + 1);
+      if (!cpfValido(cpf)) return { ok: false, erro: "CPF inválido. Confira os números." };
+      if (!senhaNovaValida(senha)) return { ok: false, erro: `A senha precisa ter de ${SENHA_MIN} a ${SENHA_MAX} caracteres.` };
+      const hash = hashCodigoAtivacao(codigo);
+      // Confere antes do argon2 (que é lento de propósito): código errado não gasta o servidor
+      if (!(ok(await db().rpc("ativacao_conferir", { p_hash: hash })) as string | null)) { await ativacaoFalhou(); return { ok: false, erro: ERRO_CODIGO }; }
+      // O banco confere tudo de novo e grava CPF, senha e ciência do aviso, e apaga o código, na mesma transação
+      const r = await db().rpc("ativacao_concluir", { p_hash: hash, p_cpf: cpf, p_senha_hash: await hashSenha(senha), p_aviso_versao: txt(d.avisoVersao, 20) });
+      const motivo = r.error?.message;
+      if (motivo === "codigo") { await ativacaoFalhou(); return { ok: false, erro: ERRO_CODIGO }; }
+      if (motivo === "cpf_diferente") { await ativacaoFalhou(); return { ok: false, erro: "Este CPF não confere com o seu cadastro. Fale com o RH." }; }
+      if (motivo === "cpf_duplicado" || r.error?.code === "23505") { await ativacaoFalhou(); return { ok: false, erro: "Já existe um cadastro com este CPF. Fale com o RH." }; }
+      if (motivo === "aviso") { configCache = undefined; return { ok: false, erro: "O Aviso de Privacidade foi atualizado. Recarregue a página e confirme a leitura." }; }
+      const id = ok(r) as ID;
+      const c = ok(await db().from("colaboradores").select("id, nome").eq("id", id).single()) as { id: ID; nome: string };
       await criarSessao("colaborador", c.id);
       return { ok: true, sessao: { colaboradorId: c.id, nome: c.nome } };
     },
@@ -562,14 +614,17 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       if (!(await interno())) return [];
       const filtro = obj(filtroArg);
       let q = db().from("colaboradores").select(COLAB_COLS);
-      const u = uid(filtro.unidadeId), s = uid(filtro.setorId);
+      const u = uid(filtro.unidadeId), s = uid(filtro.setorId), l = filtro.liderId === "sem" ? "sem" : uid(filtro.liderId);
       if (u) q = q.eq("unidade_id", u);
       if (s) q = q.eq("setor_id", s);
-      const rows = (ok(await q) as ColabRow[]).map(paraColaborador);
+      if (l === "sem") q = q.is("lider_id", null);
+      else if (l) q = q.eq("lider_id", l);
+      const [res, codigos] = await Promise.all([q, validades()]);
+      const rows = (ok(res) as ColabRow[]).map((r) => paraColaborador(r, codigos.get(r.id) ?? null));
       const busca = normalizar(txt(filtro.busca, 200));
       const buscaCpf = soDigitos(txt(filtro.busca, 200));
       return rows
-        .filter((c) => !busca || normalizar(c.nome).includes(busca) || normalizar(c.cargo).includes(busca) || (buscaCpf.length >= 3 && c.cpf.includes(buscaCpf)))
+        .filter((c) => !busca || normalizar(c.nome).includes(busca) || normalizar(c.cargo).includes(busca) || (buscaCpf.length >= 3 && !!c.cpf?.includes(buscaCpf)))
         .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
     },
 
@@ -581,11 +636,16 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       const d = limparColaborador(bruto);
       const erro = await validarColaborador(d, id ?? undefined);
       if (erro) return { ok: false, erro };
+      // Quem já ativou o acesso entra com o CPF: não fica sem ele
+      if (id && !d.cpf) {
+        const atual = ok(await db().from("colaboradores").select("senha_hash").eq("id", id).maybeSingle()) as { senha_hash: string | null } | null;
+        if (atual?.senha_hash) return { ok: false, erro: "Quem já ativou o acesso precisa ter CPF." };
+      }
       const q = id ? db().from("colaboradores").update(colunasColab(d)).eq("id", id) : db().from("colaboradores").insert(colunasColab(d));
       const res = await q.select(COLAB_COLS).maybeSingle();
       if (res.error?.code === "23505") return { ok: false, erro: "Já existe um colaborador com este CPF." };
       const r = ok(res) as ColabRow | null;
-      return r ? { ok: true, valor: paraColaborador(r) } : { ok: false, erro: "Colaborador não encontrado." };
+      return r ? { ok: true, valor: paraColaborador(r, (await validades([r.id])).get(r.id) ?? null) } : { ok: false, erro: "Colaborador não encontrado." };
     },
 
     async definirAtivo(idArg, ativo): Promise<Salvar<Colaborador>> {
@@ -609,28 +669,43 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
     },
 
     async importarColaboradores(linhas) {
-      const entrada = Array.isArray(linhas) ? linhas.slice(0, 5000) : [];
-      if (!(await rh())) return { importados: 0, erros: entrada.map((_, i) => ({ linha: i + 1, erro: SEM_PERMISSAO.erro })) };
+      const entrada = Array.isArray(linhas) ? linhas.slice(0, 2000) : [];
+      const u = await interno();
+      if (u?.papel !== "rh") return { importados: 0, erros: entrada.map((_, i) => ({ linha: i + 1, erro: SEM_PERMISSAO.erro })), codigos: [] };
       const { unidades, setores } = await basicos();
       const lideres = new Set((ok(await db().from("lideres").select("id")) as { id: ID }[]).map((l) => l.id));
-      const cpfs = new Set((ok(await db().from("colaboradores").select("cpf")) as { cpf: string }[]).map((c) => c.cpf));
+      const cpfs = new Set((ok(await db().from("colaboradores").select("cpf").not("cpf", "is", null)) as { cpf: string }[]).map((c) => c.cpf));
       const novos: ReturnType<typeof colunasColab>[] = [];
       const erros: { linha: number; erro: string }[] = [];
       for (const [i, linha] of entrada.entries()) {
         const d = limparColaborador(linha);
         const erro = !d.nome ? "Informe o nome."
-          : !cpfValido(d.cpf) ? "CPF inválido."
-          : cpfs.has(d.cpf) ? "Já existe um colaborador com este CPF."
-          : !unidades.some((u) => u.id === d.unidadeId) ? "Unidade inválida."
+          : d.cpf && !cpfValido(d.cpf) ? "CPF inválido."
+          : d.cpf && cpfs.has(d.cpf) ? "Já existe um colaborador com este CPF."
+          : !d.dataAdmissao ? "Informe a data de admissão."
+          : !unidades.some((x) => x.id === d.unidadeId) ? "Unidade inválida."
           : !setores.some((s) => s.id === d.setorId) ? "Setor inválido."
           : d.liderId && !lideres.has(d.liderId) ? "Líder inválido."
           : !d.cargo ? "Informe o cargo." : null;
         if (erro) { erros.push({ linha: i + 1, erro }); continue; }
-        cpfs.add(d.cpf);
-        novos.push(colunasColab(d));
+        if (d.cpf) cpfs.add(d.cpf);
+        novos.push(colunasColab({ ...d, ativo: true }));
       }
-      if (novos.length) ok(await db().from("colaboradores").insert(novos));
-      return { importados: novos.length, erros };
+      if (!novos.length) return { importados: 0, erros, codigos: [] };
+      const criados = ok(await db().from("colaboradores").insert(novos).select("id, nome, setor_id")) as { id: ID; nome: string; setor_id: ID }[];
+      // Um código para cada importado: a lista volta só nesta resposta; no banco, só o hash
+      const codigos = await gerarCodigos(u, criados);
+      return { importados: criados.length, erros, codigos };
+    },
+
+    async gerarCodigoAtivacao(idArg) {
+      const u = await interno();
+      if (u?.papel !== "rh") return SEM_PERMISSAO;
+      const id = uid(idArg);
+      const c = id ? (ok(await db().from("colaboradores").select("id, nome, setor_id, ativo, senha_hash").eq("id", id).maybeSingle()) as { id: ID; nome: string; setor_id: ID; ativo: boolean; senha_hash: string | null } | null) : null;
+      if (!c) return { ok: false, erro: "Colaborador não encontrado." };
+      if (!c.ativo || c.senha_hash) return { ok: false, erro: "Só para colaborador ativo que ainda não ativou o acesso." };
+      return { ok: true, valor: (await gerarCodigos(u, [c]))[0] };
     },
 
     async resumo(): Promise<Resumo> {
@@ -972,7 +1047,22 @@ export function criarServidorRepo(ctx: Contexto): JobsRepo {
       ]);
       const historico = (ok(hist) as { id: ID; em: string; usuario_nome: string; secao: SecaoConfig; mudancas: Mudanca[] }[])
         .map((h): RegistroConfig => ({ id: h.id, em: h.em, usuarioNome: h.usuario_nome, secao: h.secao, mudancas: h.mudancas }));
-      return { config: cfg, questionario, cicloAberto: todos.find((c) => c.status === "aberto")?.titulo ?? null, historico };
+      return { config: cfg, questionario, cicloAberto: todos.find((c) => c.status === "aberto")?.titulo ?? null, cargos: await cargosConfig(), historico };
+    },
+
+    async salvarCargos(dadosArg) {
+      const u = await interno();
+      if (u?.papel !== "rh") return SO_RH_CONFIG;
+      const { setores } = await basicos();
+      const v = validarCargos(dadosArg, setores);
+      if (!v.ok) return v;
+      const mudancas = mudancasCargos(await cargosConfig(), v.valor, setores);
+      if (!mudancas.length) return { ok: false, erro: "Nenhuma alteração para salvar." };
+      ok(await db().rpc("configuracoes_salvar", {
+        p_usuario: u.id, p_secao: "cargos", p_mudancas: mudancas,
+        p_valores: { cargos_setores: v.valor.regras.map((r) => ({ termo: r.termo, setor_id: r.setorId })), setor_padrao_id: v.valor.setorPadraoId },
+      }));
+      return { ok: true, valor: await cargosConfig() };
     },
 
     async salvarPrivacidade(dadosArg) {

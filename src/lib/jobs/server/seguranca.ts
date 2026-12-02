@@ -64,9 +64,29 @@ export function lerCookies(cabecalho: string | null): Map<string, string> {
 
 /* ---------- Limite de tentativas: chave = HMAC (nunca o CPF, e-mail ou protocolo em si) ---------- */
 
-export function chaveTentativa(tipo: "cpf" | "email" | "protocolo", valor: string): string {
+export function chaveTentativa(tipo: "cpf" | "email" | "protocolo" | "ativacao", valor: string): string {
   const segredo = process.env.SUPABASE_SECRET_KEY ?? "";
   return createHmac("sha256", segredo).update(`${tipo}:${valor}`).digest("hex");
+}
+
+/**
+ * Código de ativação → hash guardado no banco (HMAC-SHA-256 com a chave do servidor: sem ela, nem quem tem uma cópia
+ * do banco consegue testar códigos). Trocar SUPABASE_SECRET_KEY invalida os códigos ainda não usados (o RH gera outros).
+ */
+export function hashCodigoAtivacao(codigo: string): string {
+  const segredo = process.env.SUPABASE_SECRET_KEY ?? "";
+  return createHmac("sha256", segredo).update(`codigo-ativacao:${codigo}`).digest("hex");
+}
+
+/**
+ * Endereço de rede do pedido, só para o limite de tentativas do código de ativação (vira HMAC; nunca é gravado nem
+ * registrado). Atrás de proxy: o ÚLTIMO item de X-Forwarded-For, que é o que o proxy acrescentou (os anteriores
+ * podem ter vindo do próprio navegador). Sem cabeçalho: "" (todos dividem o mesmo limite, além do limite total).
+ */
+export function enderecoDoPedido(req: Request): string {
+  const xff = req.headers.get("x-forwarded-for");
+  const ultimo = xff?.split(",").map((s) => s.trim()).filter(Boolean).pop();
+  return (ultimo ?? req.headers.get("x-real-ip") ?? "").slice(0, 100);
 }
 
 /* ---------- Origem: só pedidos do próprio site ---------- */

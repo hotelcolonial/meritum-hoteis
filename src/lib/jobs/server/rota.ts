@@ -1,5 +1,5 @@
 import "server-only";
-import { lerCookies, origemValida } from "./seguranca";
+import { enderecoDoPedido, lerCookies, origemValida } from "./seguranca";
 import { criarServidorRepo, METODOS_PERMITIDOS } from "./servidor-repo";
 
 /**
@@ -28,7 +28,7 @@ export async function tratarPedido(req: Request, metodo: string): Promise<Respon
   }
   if (!Array.isArray(args) || args.length > 4) return json({ erro: "Formato inválido." }, 400);
 
-  const ctx = { cookies: lerCookies(req.headers.get("cookie")), saida: [] as string[] };
+  const ctx = { cookies: lerCookies(req.headers.get("cookie")), saida: [] as string[], endereco: enderecoDoPedido(req) };
   const repo = criarServidorRepo(ctx) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>;
   try {
     const r = await repo[metodo](...args);

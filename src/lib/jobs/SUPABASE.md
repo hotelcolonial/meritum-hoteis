@@ -32,7 +32,8 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
   (nem uso do schema `public`); os privilégios padrão para objetos futuros também foram revogados.
 - `service_role` só com o necessário: **sem DELETE** (só arquivar/desativar), exceto `sessoes`. Denúncias, mensagens,
   notas e auditoria: escrita só pelas funções. `respostas`, `comentarios` e `tentativas_login`: **nenhum** acesso
-  direto, nem do servidor.
+  direto, nem do servidor. `codigos_ativacao`: o servidor só lê `colaborador_id` e `expira_em` (nunca o hash);
+  gravar, conferir e usar o código, só pelas funções `ativacao_*`.
 - Funções: `security definer`, `search_path` fixo, executáveis só pelo `service_role`.
 - Nova tabela ou função: incluir em `20261202120200_carreiras_permissoes.sql` (ou numa nova migration de permissões)
   e no teste `supabase/migrations.test.ts`, que confere tudo num Postgres em memória (PGlite) no `npm test`.
@@ -43,12 +44,24 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 - Sessão: token aleatório (32 bytes) em cookie `HttpOnly; Secure; SameSite=Strict`, `Path=/api/jobs`, 8 horas.
   No banco, só o SHA-256 do token e a validade (sem data de criação nem de último acesso). Sair apaga a sessão.
 - **5 erros seguidos** no mesmo CPF, e-mail ou protocolo bloqueiam por **15 minutos** (`login_falhou`). A chave
-  guardada é um HMAC, nunca o valor. O primeiro acesso (CPF + data de admissão) também conta.
+  guardada é um HMAC, nunca o valor.
+- **Código de ativação** (primeiro acesso; substitui a conferência por CPF + data de admissão): 6 caracteres do
+  alfabeto sem ambíguos (`ABCDEFGHJKMNPQRSTUVWXYZ23456789`), um por colaborador ativo sem senha, válido por **30 dias**.
+  No banco (`codigos_ativacao`), só o HMAC-SHA256 com a `SUPABASE_SECRET_KEY`; o RH vê a lista **uma vez** (na
+  importação ou em "Gerar código de ativação", que invalida o anterior) e baixa PDF/CSV. Fluxo: código → a pessoa
+  confirma o nome → CPF (válido, único e, se o cadastro já tem CPF, igual a ele) + ciência do aviso + senha →
+  `ativacao_concluir` grava tudo e apaga o código na mesma transação. Depois, CPF e senha.
+- Limite do código: **5 erros por endereço** (HMAC do último `x-forwarded-for`) bloqueiam o endereço por 15 minutos,
+  e **30 erros por hora no total** (chave `ativacao:total`) bloqueiam o código para todos por 15 minutos (cobre
+  endereços falsos ou trocados). Acertar o código não zera o contador. Num Wi-Fi compartilhado, erros de várias
+  pessoas somam no mesmo endereço.
+- **Trocar a `SUPABASE_SECRET_KEY` invalida os códigos ainda não usados** (o hash muda): gere novos para quem não
+  ativou. Também invalida os bloqueios em andamento (as chaves de tentativas são HMAC com ela).
 - Senha temporária (`troca_senha`): gerada pelo RH ("Redefinir senha" na lista de colaboradores) ou pelo script de
   admin. O login devolve `trocar_senha`/`trocarSenha` e só cria a sessão depois da troca. Redefinir derruba as
   sessões abertas da pessoa.
 - **Aviso de Privacidade** (`/jobs/privacidade`): a versão em vigor fica em `configuracoes.aviso_versao`. O primeiro
-  acesso só cria a senha com a ciência dessa versão e grava no cadastro `aviso_privacidade_versao` e
+  acesso só ativa a conta com a ciência dessa versão e grava no cadastro `aviso_privacidade_versao` e
   `aviso_privacidade_ciencia_em` (só a data). Se a versão mudou desde a última ciência, o login devolve
   `aviso_privacidade` (com a versão) e **só cria a sessão** quando o pedido traz a ciência da versão atual; na troca
   da senha temporária, idem. Ao mudar o texto fixo do aviso, subir a versão.
@@ -102,6 +115,16 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 
 - Só o RH altera colaboradores, líderes, ações e vagas; a Diretoria só lê.
 - Unidades e setores vêm da migration de dados iniciais.
+- CPF é opcional no cadastro (quem foi importado sem CPF informa no primeiro acesso); quando existe, é válido e
+  único. Quem já ativou o acesso não pode ficar sem CPF.
+- **Importação** (Colaboradores > Importar planilha): CSV ou XLSX (lido no navegador, sem biblioteca) com nome, data
+  de admissão e cargo (CPF, setor e líder opcionais; cabeçalho reconhecido por nomes parecidos nas 15 primeiras
+  linhas). O RH escolhe a unidade do arquivo, revisa todas as linhas (setor sugerido pelo cargo, editável; cargos sem
+  correspondência destacados; mesmo nome na unidade ou repetido no arquivo é erro) e confirma. Líder fica vazio:
+  filtro "Sem líder" na lista. Respostas de quem não tem líder entram nos resultados da unidade e do setor, nunca
+  na liderança.
+- **Setor pelo cargo** (Configurações): termos por setor (`configuracoes.cargos_setores`) e o setor dos demais
+  (`setor_padrao_id`); palavras inteiras, sem acento, vale o termo mais longo. Alterações vão para o histórico.
 
 ## Modo de troca
 
@@ -113,7 +136,8 @@ navegador ──(http-repo.ts)──> POST /api/jobs/[metodo] ──(server/serv
 
 - `npm test`: regras, modo demo e migrations no PGlite (sem rede).
 - `npm run test:supabase`: o caminho completo (repositório HTTP → rota → Supabase real), com admin criado pelo script,
-  colaborador, primeiro acesso, bloqueio, denúncias, ciclo com 5 respostas, vagas e ações. Também testa a API pública
+  colaborador, primeiro acesso por código, importação sem CPF (código errado bloqueia, código usado não volta, CPF
+  duplicado recusado, sem líder fora da liderança), bloqueio, denúncias, ciclo com 5 respostas, vagas e ações. Também testa a API pública
   com `SUPABASE_ANON_KEY` e os papéis `anon`/`authenticated` direto no banco. Usa nomes `TESTE <marca>` e e-mails
   `@teste.invalid`; no fim apaga tudo o que criou, devolve as Configurações aos valores de antes e confere que cada
   tabela voltou à contagem do início.

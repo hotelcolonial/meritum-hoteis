@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
-import { Campo, Carregando, Erro } from "./shared";
-import { getRepo } from "@/lib/jobs";
+import { Campo, CampoSelect, CampoTexto, Carregando, Erro } from "./shared";
+import { getRepo, type Setor } from "@/lib/jobs";
 import {
   NOME_SECAO, PERGUNTA_TEXTO_MAX, mesAno, proximaVersaoAviso,
-  type ConfigCanal, type ConfigPrivacidade, type DimensaoEditada, type PainelConfiguracoes, type RegistroConfig,
+  type ConfigCanal, type ConfigPrivacidade, type DimensaoEditada, type PainelConfiguracoes, type RegistroConfig, type RegraCargo,
 } from "@/lib/jobs/configuracoes";
+import { sugerirSetor } from "@/lib/jobs/importacao";
 import type { Dimensao } from "@/lib/jobs/questionario";
 
 /** Data e hora do histórico no horário de Brasília (o Supabase devolve em UTC) */
@@ -42,13 +43,14 @@ export default function AdminConfiguracoes({ podeEditar }: { podeEditar: boolean
       <div className="js-pagehead">
         <div>
           <h1 className="js-h1">Configurações</h1>
-          <p className="js-sub">Privacidade, Canal de Ética e questionário das avaliações. Toda alteração fica registrada no histórico{podeEditar ? "" : " · somente leitura"}.</p>
+          <p className="js-sub">Privacidade, Canal de Ética, setor pelo cargo e questionário das avaliações. Toda alteração fica registrada no histórico{podeEditar ? "" : " · somente leitura"}.</p>
         </div>
       </div>
       <div className="js-stack">
         {aviso && <p className="js-success" role="status">{aviso}</p>}
         <Privacidade key={`p${versao}`} painel={painel} podeEditar={podeEditar} onSalvo={salvo} />
         <Canal key={`c${versao}`} painel={painel} podeEditar={podeEditar} onSalvo={salvo} />
+        <Cargos key={`s${versao}`} painel={painel} podeEditar={podeEditar} onSalvo={salvo} />
         <Questionario key={`q${versao}`} painel={painel} podeEditar={podeEditar} onSalvo={salvo} />
         <Historico itens={painel.historico} />
       </div>
@@ -127,6 +129,72 @@ function Canal({ painel, podeEditar, onSalvo }: Secao) {
         </div>
         <Erro>{erro}</Erro>
         {podeEditar && <div className="js-actions"><button type="submit" className="js-btn" disabled={enviando}>{enviando ? "Salvando..." : "Salvar prazos"}</button></div>}
+      </div>
+    </form>
+  );
+}
+
+/**
+ * Setor pelo cargo: termos por setor (separados por vírgula) e o setor dos cargos sem correspondência. Usada para
+ * sugerir o setor na importação de planilhas (o RH ainda revisa linha por linha).
+ */
+function Cargos({ painel, podeEditar, onSalvo }: Secao) {
+  const [setores, setSetores] = useState<Setor[] | null>(null);
+  const [termos, setTermos] = useState<Record<string, string>>({});
+  const [padrao, setPadrao] = useState(painel.cargos.setorPadraoId);
+  const [teste, setTeste] = useState("");
+  const [erro, setErro] = useState("");
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    let vivo = true;
+    getRepo().listarSetores().then((s) => {
+      if (!vivo) return;
+      setSetores(s);
+      setTermos(Object.fromEntries(s.map((x) => [x.id, painel.cargos.regras.filter((r) => r.setorId === x.id).map((r) => r.termo).join(", ")])));
+    });
+    return () => { vivo = false; };
+  }, [painel.cargos]);
+
+  if (!setores) return <Carregando />;
+  const regras = (): RegraCargo[] =>
+    setores.flatMap((s) => (termos[s.id] ?? "").split(/[,;\n]/).map((t) => t.trim()).filter(Boolean).map((termo) => ({ termo, setorId: s.id })));
+  const sugestao = teste.trim() ? sugerirSetor(teste, { regras: regras(), setorPadraoId: padrao }) : null;
+
+  const salvar = async (e: FormEvent) => {
+    e.preventDefault();
+    setErro("");
+    setEnviando(true);
+    const r = await getRepo().salvarCargos({ regras: regras(), setorPadraoId: padrao });
+    setEnviando(false);
+    if (r.ok) onSalvo("Tabela de setor pelo cargo salva. Vale para as próximas importações.");
+    else setErro(r.erro);
+  };
+
+  return (
+    <form className="js-card" onSubmit={salvar} noValidate>
+      <div className="js-card__head"><h2 className="js-h2">Setor pelo cargo</h2><span className="js-tag">Importação</span></div>
+      <div className="js-card__body js-form">
+        <p className="js-text js-muted">
+          Na importação de planilhas, o setor de cada pessoa é sugerido pelo cargo: se o cargo contém um dos termos (palavras
+          inteiras, sem diferenciar maiúsculas e acentos), vai para o setor do termo; com mais de um, vale o mais longo. Os
+          demais vão para o setor escolhido abaixo e aparecem destacados na revisão.{podeEditar ? " Separe os termos por vírgula." : ""}
+        </p>
+        <div className="js-grid2">
+          {setores.map((s) => (
+            <CampoTexto
+              key={s.id} label={s.nome} rows={2} value={termos[s.id] ?? ""} disabled={!podeEditar}
+              onChange={(e) => setTermos((t) => ({ ...t, [s.id]: e.target.value }))}
+            />
+          ))}
+          <CampoSelect label="Cargos sem correspondência vão para" value={padrao} onChange={(e) => setPadrao(e.target.value)} opcoes={setores} disabled={!podeEditar} />
+          <Campo
+            label="Testar um cargo" opcional placeholder="Ex.: Auxiliar de cozinha" value={teste} onChange={(e) => setTeste(e.target.value)}
+            dica={sugestao ? `Setor sugerido: ${setores.find((s) => s.id === sugestao.setorId)?.nome ?? ""}${sugestao.regra ? ` (termo "${sugestao.regra.termo}")` : " (sem correspondência)"}` : "Digite um cargo para ver o setor sugerido."}
+          />
+        </div>
+        <Erro>{erro}</Erro>
+        {podeEditar && <div className="js-actions"><button type="submit" className="js-btn" disabled={enviando}>{enviando ? "Salvando..." : "Salvar tabela"}</button></div>}
       </div>
     </form>
   );

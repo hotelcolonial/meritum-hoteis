@@ -8,15 +8,15 @@ import type { JobsRepo } from "./repo";
 type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export const METODOS = [
-  "loginColaborador", "definirSenha", "trocarSenhaColaborador", "sessaoColaborador", "meuPerfil", "sairColaborador",
+  "loginColaborador", "conferirCodigoAtivacao", "ativarConta", "trocarSenhaColaborador", "sessaoColaborador", "meuPerfil", "sairColaborador",
   "loginInterno", "trocarSenhaInterna", "sessaoInterna", "sairInterno",
   "listarUnidades", "listarSetores", "listarLideres", "salvarLider", "listarColaboradores", "salvarColaborador", "definirAtivo",
-  "redefinirSenhaColaborador", "importarColaboradores", "resumo",
+  "redefinirSenhaColaborador", "importarColaboradores", "gerarCodigoAtivacao", "resumo",
   "criarDenuncia", "acompanharDenuncia", "responderComoDenunciante", "minhasDenuncias", "responderMinhaDenuncia",
   "listarDenuncias", "abrirDenuncia", "mudarStatus", "enviarMensagemComissao", "adicionarNotaInterna",
   "minhaAvaliacao", "responderAvaliacao", "listarCiclos", "criarCiclo", "abrirCiclo", "encerrarCiclo", "participacao", "resultados",
   "resultadosLideranca", "relatorioPorUnidade",
-  "configuracoesPublicas", "configuracoes", "salvarPrivacidade", "salvarPrazosCanal", "salvarQuestionario",
+  "configuracoesPublicas", "configuracoes", "salvarPrivacidade", "salvarPrazosCanal", "salvarQuestionario", "salvarCargos",
   "listarAcoes", "salvarAcao", "acoesPublicadas",
   "listarVagas", "salvarVaga", "publicarVaga", "despublicarVaga", "encerrarVaga", "vagasPublicadas", "vagaPorSlug",
 ] as const satisfies readonly (keyof JobsRepo)[];

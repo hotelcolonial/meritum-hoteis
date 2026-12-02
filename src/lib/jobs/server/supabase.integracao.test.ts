@@ -19,6 +19,8 @@ import type { JobsRepo } from "../repo";
 import type { ID } from "../types";
 import { tratarPedido } from "./rota";
 import { hojeBrasil } from "./seguranca";
+import { ERRO_BLOQUEADO, ERRO_CODIGO } from "../ativacao";
+import { somarDias } from "../denuncia-regras";
 import { db } from "./supabase";
 
 const RAIZ = path.resolve(__dirname, "../../../..");
@@ -28,7 +30,7 @@ const CHAVE_ANON = process.env.SUPABASE_ANON_KEY ?? process.env.SUPABASE_PUBLISH
 
 const ORIGEM = "https://teste.meritum.local";
 const MARCA = `t${Date.now().toString(36)}`;
-const TABELAS = ["unidades", "setores", "lideres", "colaboradores", "usuarios_internos", "sessoes", "tentativas_login", "vagas", "denuncias", "mensagens_denuncia", "notas_denuncia", "auditoria_denuncia", "ciclos", "participacoes", "respostas", "comentarios", "acoes", "configuracoes", "questionario_versoes", "configuracoes_historico"];
+const TABELAS = ["unidades", "setores", "lideres", "colaboradores", "usuarios_internos", "sessoes", "tentativas_login", "vagas", "denuncias", "mensagens_denuncia", "notas_denuncia", "auditoria_denuncia", "ciclos", "participacoes", "respostas", "comentarios", "acoes", "configuracoes", "questionario_versoes", "configuracoes_historico", "codigos_ativacao"];
 
 /* ---------- Banco direto (só para preparar, conferir e limpar) ---------- */
 
@@ -45,10 +47,16 @@ let configInicio: Record<string, unknown>;
 let questionarioInicio: number;
 /** Versão do Aviso de Privacidade em vigor no banco (os testes usam a que estiver valendo) */
 let AVISO_PRIVACIDADE_VERSAO: string;
+/** Contador global de erros do código de ativação antes do teste (restaurado no fim) */
+let totalAtivacaoInicio: Record<string, unknown> | undefined;
 
 /* ---------- "Navegador": cookies por pessoa, pedidos passando pela rota ---------- */
 
-function navegador(origem = ORIGEM) {
+/** Endereço de rede de cada "navegador" (o limite do código de ativação é por endereço) */
+let ipSeq = 0;
+const ips: string[] = [];
+function navegador(origem = ORIGEM, ip = `198.51.100.${++ipSeq}`) {
+  ips.push(ip);
   const jar = new Map<string, string>();
   const ultimosCookies: string[] = [];
   const f = async (url: string, init: RequestInit) => {
@@ -57,6 +65,8 @@ function navegador(origem = ORIGEM) {
     headers.set("origin", origem);
     headers.set("host", "teste.meritum.local");
     headers.set("sec-fetch-site", "same-origin");
+    // Como na Vercel: o último endereço do x-forwarded-for é o que a plataforma viu
+    headers.set("x-forwarded-for", `203.0.113.250, ${ip}`);
     if (jar.size) headers.set("cookie", [...jar].map(([k, v]) => `${k}=${v}`).join("; "));
     const res = await tratarPedido(new Request(ORIGEM + url, { method: "POST", headers, body: init.body as string }), metodo);
     for (const c of res.headers.getSetCookie()) {
@@ -107,6 +117,8 @@ let pousada: ID, colonial: ID, recepcao: ID, governanca: ID;
 let lider1: ID, lider2: ID;
 /** 5 colaboradores com o líder 1 e 1 com o líder 2, todos na Pousada */
 const equipe: { id: ID; cpf: string; admissao: string; repo: JobsRepo }[] = [];
+/** Importados sem CPF e sem líder (Pousada): ativam pelo código */
+const importados: { id: ID; nome: string; codigo: string; cpf: string; repo: JobsRepo }[] = [];
 const EMAIL_RH = `rh-${MARCA}@teste.invalid`;
 const EMAIL_DIR = `diretoria-${MARCA}@teste.invalid`;
 
@@ -117,6 +129,7 @@ beforeAll(async () => {
   configInicio = (await sql("select * from configuracoes where id = 1"))[0];
   questionarioInicio = Number((await sql<{ v: number }>("select max(versao) as v from questionario_versoes"))[0].v);
   AVISO_PRIVACIDADE_VERSAO = String(configInicio.aviso_versao);
+  totalAtivacaoInicio = (await sql("select * from tentativas_login where chave = 'ativacao:total'"))[0];
   const un = await sql<{ id: ID; nome: string }>("select id, nome from unidades");
   pousada = un.find((u) => u.nome === "Pousada Cataratas")!.id;
   colonial = un.find((u) => u.nome === "Hotel Colonial Iguaçu")!.id;
@@ -142,8 +155,8 @@ afterAll(async () => {
     await sql("delete from ciclos where id = any($1)", [ids(ciclos)]);
     await sql("delete from questionario_versoes where versao > $1", [questionarioInicio]);
     const c = configInicio;
-    await sql("update configuracoes set encarregado_nome = $1, encarregado_email = $2, guarda_cadastro_anos = $3, guarda_avaliacoes_anos = $4, prazo_retorno_dias = $5, prazo_conclusao_dias = $6, aviso_versao = $7, aviso_versao_em = $8 where id = 1",
-      [c.encarregado_nome, c.encarregado_email, c.guarda_cadastro_anos, c.guarda_avaliacoes_anos, c.prazo_retorno_dias, c.prazo_conclusao_dias, c.aviso_versao, c.aviso_versao_em]);
+    await sql("update configuracoes set encarregado_nome = $1, encarregado_email = $2, guarda_cadastro_anos = $3, guarda_avaliacoes_anos = $4, prazo_retorno_dias = $5, prazo_conclusao_dias = $6, aviso_versao = $7, aviso_versao_em = $8, cargos_setores = $9, setor_padrao_id = $10 where id = 1",
+      [c.encarregado_nome, c.encarregado_email, c.guarda_cadastro_anos, c.guarda_avaliacoes_anos, c.prazo_retorno_dias, c.prazo_conclusao_dias, c.aviso_versao, c.aviso_versao_em, JSON.stringify(c.cargos_setores), c.setor_padrao_id]);
     for (const t of ["auditoria_denuncia", "notas_denuncia", "mensagens_denuncia"]) await sql(`delete from ${t} where denuncia_id = any($1)`, [ids(denuncias)]);
     await sql("delete from denuncias where id = any($1)", [ids(denuncias)]);
     await sql("delete from vagas where titulo like $1", [`TESTE ${MARCA}%`]);
@@ -152,8 +165,12 @@ afterAll(async () => {
     await sql("delete from lideres where nome like $1", [`TESTE ${MARCA}%`]);
     await sql("delete from sessoes where usuario_id = any($1)", [ids(usuarios)]);
     await sql("delete from usuarios_internos where id = any($1)", [ids(usuarios)]);
-    const chaves = [...criados.cpfs.map((c) => hmac("cpf", c)), ...[EMAIL_RH, EMAIL_DIR].map((e) => hmac("email", e)), ...criados.protocolos.map((p) => hmac("protocolo", p))];
+    const chaves = [...criados.cpfs.map((c) => hmac("cpf", c)), ...ips.map((ip) => hmac("ativacao", ip)), ...[EMAIL_RH, EMAIL_DIR].map((e) => hmac("email", e)), ...criados.protocolos.map((p) => hmac("protocolo", p))];
     await sql("delete from tentativas_login where chave = any($1)", [chaves.length ? chaves : ["-"]]);
+    // Contador global do código de ativação: volta a ser o de antes
+    await sql("delete from tentativas_login where chave = 'ativacao:total'");
+    const t = totalAtivacaoInicio;
+    if (t) await sql("insert into tentativas_login (chave, falhas, ultima_falha, bloqueado_ate) values ($1, $2, $3, $4)", [t.chave, t.falhas, t.ultima_falha, t.bloqueado_ate]);
     await sql("commit");
   } catch (e) {
     await sql("rollback");
@@ -310,22 +327,45 @@ describe("fluxo completo com o Supabase", () => {
     expect(dup).toEqual({ ok: false, erro: "Já existe um colaborador com este CPF." });
   });
 
-  it("primeiro acesso: confere a admissão, exige a ciência do Aviso de Privacidade, cria a senha (argon2id) e entra", async () => {
+  it("primeiro acesso pelo código de ativação: confere o CPF do cadastro, exige a ciência do aviso, cria a senha (argon2id) e entra", async () => {
     const c = equipe[0];
     expect(await c.repo.loginColaborador(c.cpf, "qualquer-coisa")).toEqual({ ok: false, motivo: "primeiro_acesso" });
-    expect(await c.repo.definirSenha(c.cpf, "1999-01-01", "senha-colab-1", AVISO_PRIVACIDADE_VERSAO)).toEqual({ ok: false });
-    // Sem a ciência (ou com outra versão do aviso), não cria a senha
-    expect(await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", "")).toEqual({ ok: false });
-    expect(await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", "0.9")).toEqual({ ok: false });
+    expect((await diretoria.gerarCodigoAtivacao(c.id)).ok).toBe(false);
+    const g = await rh.gerarCodigoAtivacao(c.id);
+    if (!g.ok) throw new Error(g.erro);
+    expect(g.valor.expiraEm).toBe(somarDias(hojeBrasil(), 30));
+    // No banco, só o hash
+    const guardado = await sql<{ codigo_hash: string }>("select codigo_hash from codigos_ativacao where colaborador_id = $1", [c.id]);
+    expect(guardado[0].codigo_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(guardado[0].codigo_hash).not.toContain(g.valor.codigo);
+    expect((await rh.listarColaboradores({ busca: c.cpf })).find((x) => x.id === c.id)?.codigoExpiraEm).toBe(g.valor.expiraEm);
+
+    expect(await c.repo.conferirCodigoAtivacao(g.valor.codigo.toLowerCase())).toEqual({ ok: true, nome: `TESTE ${MARCA} Colaborador 0` });
+    const ativar = (d: Partial<{ cpf: string; avisoVersao: string }> = {}) =>
+      c.repo.ativarConta({ codigo: g.valor.codigo, cpf: c.cpf, senha: "senha-colab-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO, ...d });
+    // CPF diferente do cadastro, ou sem a ciência da versão atual do aviso: não ativa
+    expect(await ativar({ cpf: cpfTeste() })).toEqual({ ok: false, erro: "Este CPF não confere com o seu cadastro. Fale com o RH." });
+    expect((await ativar({ avisoVersao: "0.9" })).ok).toBe(false);
     expect((await sql<{ s: string | null }>("select senha_hash as s from colaboradores where id = $1", [c.id]))[0].s).toBeNull();
-    const r = await c.repo.definirSenha(c.cpf, c.admissao, "senha-colab-1", AVISO_PRIVACIDADE_VERSAO);
-    expect(r.ok).toBe(true);
+    expect((await ativar()).ok).toBe(true);
     expect((await c.repo.meuPerfil())?.unidade).toBe("Pousada Cataratas");
-    for (const o of equipe.slice(1)) expect((await o.repo.definirSenha(o.cpf, o.admissao, "senha-colab-x", AVISO_PRIVACIDADE_VERSAO)).ok).toBe(true);
+    // Código usado: apagado
+    expect(await sql("select 1 from codigos_ativacao where colaborador_id = $1", [c.id])).toEqual([]);
+    expect(await navegador().repo.conferirCodigoAtivacao(g.valor.codigo)).toEqual({ ok: false, motivo: "invalido" });
+    expect((await rh.gerarCodigoAtivacao(c.id)).ok).toBe(false);
+
+    for (const o of equipe.slice(1)) {
+      const k = await rh.gerarCodigoAtivacao(o.id);
+      if (!k.ok) throw new Error(k.erro);
+      expect((await o.repo.ativarConta({ codigo: k.valor.codigo, cpf: o.cpf, senha: "senha-colab-x", avisoVersao: AVISO_PRIVACIDADE_VERSAO })).ok).toBe(true);
+    }
     const h = await sql<{ senha_hash: string; v: string; em: string }>("select senha_hash, aviso_privacidade_versao as v, aviso_privacidade_ciencia_em::text as em from colaboradores where id = $1", [c.id]);
     expect(h[0].senha_hash.startsWith("$argon2id$")).toBe(true);
     expect(h[0].v).toBe(AVISO_PRIVACIDADE_VERSAO);
     expect(h[0].em).toBe(hojeBrasil());
+    // Quem já ativou não fica sem CPF
+    const sem = await rh.salvarColaborador({ ...(await rh.listarColaboradores()).find((x) => x.id === c.id)!, cpf: null });
+    expect(sem).toEqual({ ok: false, erro: "Quem já ativou o acesso precisa ter CPF." });
   });
 
   it("bloqueio: 5 erros seguidos no mesmo CPF bloqueiam (nem a senha certa entra)", async () => {
@@ -651,5 +691,116 @@ describe("configurações com o Supabase", () => {
     expect((await c.repo.responderAvaliacao(minha.ciclo.id, todasCom(4), "")).ok).toBe(false);
     expect((await c.repo.responderAvaliacao(minha.ciclo.id, Object.fromEntries(ids.map((id) => [id, 4])), "")).ok).toBe(true);
     expect((await rh.encerrarCiclo(terceiro.valor.id)).ok).toBe(true);
+  });
+});
+
+/* ================================================================ Importação sem CPF e código de ativação */
+
+describe("importação e código de ativação com o Supabase", () => {
+  let codigoNovo = "";
+
+  it("RH importa sem CPF e sem líder e recebe um código para cada um; a Diretoria não", async () => {
+    const linha = (i: number) => ({
+      nome: `TESTE ${MARCA} Importado ${i}`, cpf: null, unidadeId: pousada, setorId: governanca, cargo: "Camareira",
+      liderId: null, ativo: true, dataAdmissao: "2025-05-0" + (i + 1),
+    });
+    expect((await diretoria.importarColaboradores([linha(9)])).importados).toBe(0);
+    const r = await rh.importarColaboradores([0, 1, 2, 3, 4].map(linha).concat({ ...linha(8), dataAdmissao: null as unknown as string }));
+    expect(r.importados).toBe(5);
+    expect(r.erros).toEqual([{ linha: 6, erro: "Informe a data de admissão." }]);
+    expect(r.codigos).toHaveLength(5);
+    expect(new Set(r.codigos.map((c) => c.codigo)).size).toBe(5);
+    expect(r.codigos.every((c) => /^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{6}$/.test(c.codigo) && c.setor === "Governança")).toBe(true);
+    for (const c of r.codigos) {
+      criados.colaboradores.push(c.colaboradorId);
+      const cpf = cpfTeste();
+      criados.cpfs.push(cpf);
+      importados.push({ id: c.colaboradorId, nome: c.nome, codigo: c.codigo, cpf, repo: navegador().repo });
+    }
+    const banco = await sql<{ cpf: string | null; lider_id: ID | null; n: string }>(
+      "select c.cpf, c.lider_id, (select count(*) from codigos_ativacao a where a.colaborador_id = c.id and a.expira_em = carreiras_hoje() + 30) as n from colaboradores c where c.id = any($1)",
+      [importados.map((x) => x.id)]);
+    expect(banco.every((x) => x.cpf === null && x.lider_id === null && x.n === "1")).toBe(true);
+    // Filtro "Sem líder"
+    const semLider = await rh.listarColaboradores({ liderId: "sem" });
+    expect(importados.every((x) => semLider.some((c) => c.id === x.id && c.cpf === null && !!c.codigoExpiraEm))).toBe(true);
+    expect(semLider.every((c) => c.liderId === null)).toBe(true);
+  });
+
+  it("código errado bloqueia o endereço depois de 5 tentativas (nem o código certo passa); outro endereço segue", async () => {
+    const n = navegador(ORIGEM, "198.51.100.200");
+    for (let i = 0; i < 4; i++) expect(await n.repo.conferirCodigoAtivacao("ZZZ222")).toEqual({ ok: false, motivo: "invalido" });
+    expect(await n.repo.conferirCodigoAtivacao("ZZZ222")).toEqual({ ok: false, motivo: "bloqueado" });
+    const x = importados[0];
+    expect(await n.repo.conferirCodigoAtivacao(x.codigo)).toEqual({ ok: false, motivo: "bloqueado" });
+    expect(await n.repo.ativarConta({ codigo: x.codigo, cpf: x.cpf, senha: "senha-import-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO })).toEqual({ ok: false, erro: ERRO_BLOQUEADO });
+    // A chave guardada não é o endereço
+    expect(await sql("select 1 from tentativas_login where chave like '%198.51.100%'")).toEqual([]);
+    const t = await sql<{ bloqueado_ate: Date }>("select bloqueado_ate from tentativas_login where chave = $1", [hmac("ativacao", "198.51.100.200")]);
+    expect(t[0].bloqueado_ate.getTime()).toBeGreaterThan(Date.now() + 14 * 60_000);
+    expect(await x.repo.conferirCodigoAtivacao(x.codigo)).toEqual({ ok: true, nome: x.nome });
+  });
+
+  it("CPF de outra pessoa é recusado; código usado não serve de novo; novo código invalida o anterior", async () => {
+    const [a, b] = importados;
+    expect(await a.repo.ativarConta({ codigo: a.codigo, cpf: equipe[0].cpf, senha: "senha-import-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO }))
+      .toEqual({ ok: false, erro: "Já existe um cadastro com este CPF. Fale com o RH." });
+    expect((await a.repo.ativarConta({ codigo: a.codigo, cpf: a.cpf, senha: "senha-import-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO })).ok).toBe(true);
+    expect((await sql<{ cpf: string }>("select cpf from colaboradores where id = $1", [a.id]))[0].cpf).toBe(a.cpf);
+    const outro = navegador().repo;
+    expect(await outro.conferirCodigoAtivacao(a.codigo)).toEqual({ ok: false, motivo: "invalido" });
+    expect(await outro.ativarConta({ codigo: a.codigo, cpf: cpfTeste(), senha: "senha-import-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO })).toEqual({ ok: false, erro: ERRO_CODIGO });
+    // Daqui em diante, CPF e senha
+    expect((await navegador().repo.loginColaborador(a.cpf, "senha-import-1")).ok).toBe(true);
+
+    const g = await rh.gerarCodigoAtivacao(b.id);
+    if (!g.ok) throw new Error(g.erro);
+    codigoNovo = g.valor.codigo;
+    expect(await b.repo.conferirCodigoAtivacao(b.codigo)).toEqual({ ok: false, motivo: "invalido" });
+    expect(await b.repo.conferirCodigoAtivacao(codigoNovo)).toEqual({ ok: true, nome: b.nome });
+  });
+
+  it("os demais ativam; sem líder, respondem a avaliação mas não entram no resultado de liderança", async () => {
+    importados[1].codigo = codigoNovo;
+    for (const x of importados.slice(1)) {
+      expect((await x.repo.ativarConta({ codigo: x.codigo, cpf: x.cpf, senha: "senha-import-1", avisoVersao: AVISO_PRIVACIDADE_VERSAO })).ok).toBe(true);
+    }
+    expect(await sql("select 1 from codigos_ativacao where colaborador_id = any($1)", [importados.map((x) => x.id)])).toEqual([]);
+
+    const c = await rh.criarCiclo({ titulo: `TESTE ${MARCA} Sem líder`, inicio: "2026-01-01", fim: "2026-12-31", unidadeIds: [pousada] });
+    if (!c.ok) throw new Error(c.erro);
+    criados.ciclos.push(c.valor.id);
+    const aberto = await rh.abrirCiclo(c.valor.id);
+    if (!aberto.ok) throw new Error(aberto.erro);
+    // O ciclo usa a versão atual do questionário (o teste de Configurações criou outra): responde as perguntas dela
+    const responder = async (repo: JobsRepo, v: number) => {
+      const minha = await repo.minhaAvaliacao();
+      expect(minha?.ciclo.id).toBe(c.valor.id);
+      const respostas = Object.fromEntries(minha!.dimensoes.flatMap((d) => d.perguntas).map((p) => [p.id, v]));
+      return (await repo.responderAvaliacao(c.valor.id, respostas, "")).ok;
+    };
+    for (const x of importados) expect(await responder(x.repo, 4)).toBe(true);
+    expect(await responder(equipe[5].repo, 2)).toBe(true);
+    const perguntasCiclo = Number((await sql<{ n: string }>("select count(distinct pergunta_id) as n from respostas where ciclo_id = $1", [c.valor.id]))[0].n);
+
+    // Unidade: 6 respondentes; liderança: o líder 2 (1 resposta) oculto e nenhuma linha para "sem líder"
+    const r = await rh.resultados({ cicloId: c.valor.id });
+    if (r.oculto) throw new Error("deveria aparecer");
+    expect(r.respondentes).toBe(6);
+    expect(await rh.resultadosLideranca(c.valor.id)).toEqual({ linhas: [], haOcultos: true });
+    expect(Number((await sql<{ n: string }>("select count(*) as n from respostas where ciclo_id = $1 and lider_id is null", [c.valor.id]))[0].n)).toBe(5 * perguntasCiclo);
+    expect((await rh.encerrarCiclo(c.valor.id)).ok).toBe(true);
+  });
+
+  it("tabela de setor pelo cargo: só o RH salva, com histórico", async () => {
+    const painel = (await rh.configuracoes())!;
+    expect(painel.cargos.regras.length).toBeGreaterThan(10);
+    const regras = [...painel.cargos.regras, { termo: `teste${MARCA}`, setorId: recepcao }];
+    expect((await diretoria.salvarCargos({ regras, setorPadraoId: painel.cargos.setorPadraoId })).ok).toBe(false);
+    const r = await rh.salvarCargos({ regras, setorPadraoId: painel.cargos.setorPadraoId });
+    if (!r.ok) throw new Error(r.erro);
+    expect(r.valor.regras.at(-1)).toEqual({ termo: `teste${MARCA}`, setorId: recepcao });
+    expect((await rh.configuracoes())?.historico[0]).toMatchObject({ secao: "cargos" });
+    expect((await rh.salvarCargos({ regras, setorPadraoId: "00000000-0000-0000-0000-000000000000" })).ok).toBe(false);
   });
 });

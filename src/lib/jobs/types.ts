@@ -23,21 +23,22 @@ export type LiderInput = Omit<Lider, "id">;
 export type Colaborador = {
   id: ID;
   nome: string;
-  /** Só dígitos (11) */
-  cpf: string;
+  /** Só dígitos (11). null até o primeiro acesso de quem foi importado sem CPF (a pessoa informa ao ativar). */
+  cpf: string | null;
   unidadeId: ID;
   setorId: ID;
   cargo: string;
   liderId: ID | null;
   ativo: boolean;
-  /** false até o primeiro acesso (a pessoa cria a própria senha) */
+  /** false até o primeiro acesso (a pessoa cria a própria senha com o código de ativação) */
   senhaDefinida: boolean;
-  /** Conferida no primeiro acesso */
   dataAdmissao: Data | null;
+  /** Sem senha ainda: último dia de validade do código de ativação (null = sem código). O código em si, nunca. */
+  codigoExpiraEm: Data | null;
 };
 
-/** O que o RH preenche ao cadastrar ou importar (senha nunca passa por aqui) */
-export type ColaboradorInput = Omit<Colaborador, "id" | "senhaDefinida">;
+/** O que o RH preenche ao cadastrar ou importar (senha e código nunca passam por aqui) */
+export type ColaboradorInput = Omit<Colaborador, "id" | "senhaDefinida" | "codigoExpiraEm">;
 
 export type PapelInterno = "rh" | "diretoria";
 export type UsuarioInterno = { id: ID; nome: string; email: string; papel: PapelInterno };
@@ -203,7 +204,8 @@ export type SessaoInterna = { usuarioId: ID; nome: string; email: string; papel:
 
 export type PerfilColaborador = { id: ID; nome: string; unidade: string; setor: string; cargo: string };
 
-export type FiltroColaboradores = { busca?: string; unidadeId?: ID; setorId?: ID };
+/** liderId: "sem" = só quem está sem líder (o RH completa depois da importação) */
+export type FiltroColaboradores = { busca?: string; unidadeId?: ID; setorId?: ID; liderId?: ID | "sem" };
 
 export type Resumo = {
   colaboradoresAtivos: number;

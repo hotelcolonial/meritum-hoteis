@@ -6,13 +6,14 @@ import type {
   FiltroDenuncias, ID, Lider, LiderInput, NovaDenuncia, PerfilColaborador, Resumo, SessaoColaborador, SessaoInterna, Setor,
   StatusDenuncia, Unidade,
 } from "./types";
-import type { ConfigCanal, ConfigPrivacidade, Configuracoes, DimensaoEditada, PainelConfiguracoes, QuestionarioVersao } from "./configuracoes";
+import type { ConfigCanal, ConfigCargos, ConfigPrivacidade, Configuracoes, DimensaoEditada, PainelConfiguracoes, QuestionarioVersao } from "./configuracoes";
+import type { CodigoAtivacao, ConferirCodigoResultado } from "./ativacao";
 
 export type LoginColaboradorResultado =
   | { ok: true; sessao: SessaoColaborador }
   /** Mesmo motivo para CPF inexistente, senha errada ou cadastro inativo: a tela mostra uma mensagem genérica */
   | { ok: false; motivo: "invalido" }
-  /** CPF ativo que ainda não criou senha: a tela vai para "Primeiro acesso" */
+  /** CPF ativo que ainda não criou senha: a tela vai para "Primeiro acesso" (código de ativação) */
   | { ok: false; motivo: "primeiro_acesso" }
   /**
    * Senha temporária (redefinida pelo RH): a tela pede a nova senha (trocarSenhaColaborador). avisoPendente: a
@@ -42,10 +43,16 @@ export interface JobsRepo {
   /** avisoVersao: ciência da versão atual do Aviso de Privacidade (quando o login devolveu "aviso_privacidade") */
   loginColaborador(cpf: string, senha: string, avisoVersao?: string): Promise<LoginColaboradorResultado>;
   /**
-   * Primeiro acesso: confere a data de admissão, registra a ciência do Aviso de Privacidade (avisoVersao precisa ser
-   * a versão atual, Configuracoes.avisoVersao; grava a versão e a data no cadastro) e cria a senha. Já deixa a pessoa logada.
+   * Primeiro acesso, passo 1: o código de ativação vale? Devolve o nome, para a pessoa confirmar que é ela.
+   * Código errado conta no limite de tentativas (regras em ativacao.ts).
    */
-  definirSenha(cpf: string, dataAdmissao: Data, senha: string, avisoVersao: string): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false }>;
+  conferirCodigoAtivacao(codigo: string): Promise<ConferirCodigoResultado>;
+  /**
+   * Primeiro acesso, passo 2: confere o código de novo, grava o CPF (validado; único; igual ao do cadastro, se já
+   * houver), a ciência do Aviso de Privacidade (avisoVersao = Configuracoes.avisoVersao) e a senha, e invalida o
+   * código. Já deixa a pessoa logada; daí em diante, entra com CPF e senha.
+   */
+  ativarConta(dados: { codigo: string; cpf: string; senha: string; avisoVersao: string }): Promise<{ ok: true; sessao: SessaoColaborador } | { ok: false; erro: string }>;
   sessaoColaborador(): Promise<SessaoColaborador | null>;
   meuPerfil(): Promise<PerfilColaborador | null>;
   sairColaborador(): Promise<void>;
@@ -69,8 +76,13 @@ export interface JobsRepo {
   /** Sem id cria, com id edita */
   salvarColaborador(dados: ColaboradorInput & { id?: ID }): Promise<Salvar<Colaborador>>;
   definirAtivo(id: ID, ativo: boolean): Promise<Salvar<Colaborador>>;
-  /** Linhas já validadas na prévia; o repositório confere de novo (CPF válido e sem duplicidade) */
-  importarColaboradores(linhas: ColaboradorInput[]): Promise<{ importados: number; erros: { linha: number; erro: string }[] }>;
+  /**
+   * Só RH. Linhas já conferidas na revisão; o repositório confere de novo (CPF, quando houver, válido e sem
+   * duplicidade). Gera um código de ativação para cada importado: a lista vem SÓ nesta resposta (depois, só o hash).
+   */
+  importarColaboradores(linhas: ColaboradorInput[]): Promise<{ importados: number; erros: { linha: number; erro: string }[]; codigos: CodigoAtivacao[] }>;
+  /** Só RH: novo código para um colaborador ativo que ainda não ativou o acesso (invalida o anterior). Mostrado uma vez. */
+  gerarCodigoAtivacao(id: ID): Promise<Salvar<CodigoAtivacao>>;
   /** Só RH (só no Supabase): gera uma senha temporária (mostrada uma vez) e obriga a troca no próximo acesso */
   redefinirSenhaColaborador?(id: ID): Promise<Salvar<{ senhaTemporaria: string }>>;
   resumo(): Promise<Resumo>;
@@ -123,6 +135,8 @@ export interface JobsRepo {
   salvarPrazosCanal(dados: ConfigCanal): Promise<Salvar<Configuracoes>>;
   /** Só RH, sem ciclo aberto. Cria uma nova versão do questionário */
   salvarQuestionario(dimensoes: DimensaoEditada[]): Promise<Salvar<QuestionarioVersao>>;
+  /** Só RH. Tabela "Setor pelo cargo" usada para sugerir o setor na importação */
+  salvarCargos(dados: ConfigCargos): Promise<Salvar<ConfigCargos>>;
 
   /* Ações de melhoria: o RH cadastra; a Diretoria vê. As publicadas aparecem na landing /jobs. */
   listarAcoes(): Promise<Acao[]>;

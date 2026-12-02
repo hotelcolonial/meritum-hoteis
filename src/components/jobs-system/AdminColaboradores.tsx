@@ -1,17 +1,32 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Campo, CampoSelect, Carregando, Erro, MenuLinha, baixarArquivo } from "./shared";
+import { JOBS_ICONS, JobsIcon } from "../JobsIcons";
+import { Campo, CampoSelect, Carregando, Erro, MenuLinha, baixarArquivo, dataBr } from "./shared";
 import { getRepo, type Colaborador, type ColaboradorInput, type Lider, type LiderInput, type Setor, type Unidade } from "@/lib/jobs";
 import { formatarCpf, mascaraCpf, soDigitos } from "@/lib/jobs/cpf";
-import { montarPrevia, modeloCsv, type Previa } from "@/lib/jobs/csv";
+import { codigosCsv, codigosPdf, formatarCodigo, type CodigoAtivacao } from "@/lib/jobs/ativacao";
+import type { ConfigCargos } from "@/lib/jobs/configuracoes";
+import { hoje } from "@/lib/jobs/denuncia-regras";
+import { lerPlanilha, modeloCsv, montarRevisao, paraColaborador, type LinhaRevisao } from "@/lib/jobs/importacao";
+import { ROUTES } from "@/lib/site";
 
 type Listas = { unidades: Unidade[]; setores: Setor[]; lideres: Lider[] };
-type Form = Omit<ColaboradorInput, "ativo"> & { id?: string; ativo: boolean };
+type Form = Omit<ColaboradorInput, "ativo" | "cpf"> & { id?: string; ativo: boolean; cpf: string };
 
 const VAZIO: Form = { nome: "", cpf: "", unidadeId: "", setorId: "", cargo: "", liderId: null, ativo: true, dataAdmissao: null };
+const SEM_LIDER = "sem";
 
-/** Colaboradores: o RH cadastra, edita, desativa e importa; a Diretoria só consulta. */
+/** Situação na lista: ativo, aguardando ativação (com a validade do código), código vencido, sem código ou inativo */
+function situacao(c: Colaborador): { texto: string; classe: string } {
+  if (!c.ativo) return { texto: "Inativo", classe: "" };
+  if (c.senhaDefinida) return { texto: "Ativo", classe: " js-tag--ok" };
+  if (!c.codigoExpiraEm) return { texto: "Sem código de ativação", classe: " js-tag--warn" };
+  if (c.codigoExpiraEm < hoje()) return { texto: "Código vencido", classe: " js-tag--err" };
+  return { texto: `Aguardando ativação (código até ${dataBr(c.codigoExpiraEm).slice(0, 5)})`, classe: " js-tag--warn" };
+}
+
+/** Colaboradores: o RH cadastra, edita, desativa, importa e gera códigos de ativação; a Diretoria só consulta. */
 export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean }) {
   const repo = getRepo();
   const [listas, setListas] = useState<Listas | null>(null);
@@ -19,6 +34,7 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
   const [busca, setBusca] = useState("");
   const [unidadeId, setUnidadeId] = useState("");
   const [setorId, setSetorId] = useState("");
+  const [liderId, setLiderId] = useState("");
   const [form, setForm] = useState<Form | null>(null);
   const [importando, setImportando] = useState(false);
   const [aviso, setAviso] = useState("");
@@ -26,6 +42,9 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
   /** Redefinir senha (só no Supabase): pede confirmação e mostra a senha temporária uma vez */
   const [redefinir, setRedefinir] = useState<Colaborador | null>(null);
   const [temporaria, setTemporaria] = useState<{ nome: string; senha: string } | null>(null);
+  /** Novo código de ativação: pede confirmação (invalida o anterior) e mostra o código uma vez */
+  const [novoCodigo, setNovoCodigo] = useState<Colaborador | null>(null);
+  const [codigos, setCodigos] = useState<{ itens: CodigoAtivacao[]; unidade: string } | null>(null);
 
   // Cada alteração aumenta a versão e o efeito busca a lista de novo
   const [versao, setVersao] = useState(0);
@@ -49,11 +68,13 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
     return todos
       .filter((c) => !unidadeId || c.unidadeId === unidadeId)
       .filter((c) => !setorId || c.setorId === setorId)
-      .filter((c) => !b || norm(c.nome).includes(b) || norm(c.cargo).includes(b) || (bCpf.length >= 3 && c.cpf.includes(bCpf)));
-  }, [todos, busca, unidadeId, setorId]);
+      .filter((c) => !liderId || (liderId === SEM_LIDER ? !c.liderId : c.liderId === liderId))
+      .filter((c) => !b || norm(c.nome).includes(b) || norm(c.cargo).includes(b) || (bCpf.length >= 3 && !!c.cpf?.includes(bCpf)));
+  }, [todos, busca, unidadeId, setorId, liderId]);
 
   if (!listas) return <Carregando />;
   const nomeDe = <T extends { id: string; nome: string }>(arr: T[], id: string | null) => arr.find((x) => x.id === id)?.nome ?? "";
+  const semLider = todos.filter((c) => c.ativo && !c.liderId).length;
 
   const alternarAtivo = async (c: Colaborador) => {
     const r = await repo.definirAtivo(c.id, !c.ativo);
@@ -71,33 +92,54 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
     carregar();
   };
 
+  const confirmarNovoCodigo = async () => {
+    if (!novoCodigo) return;
+    const c = novoCodigo;
+    setNovoCodigo(null);
+    const r = await repo.gerarCodigoAtivacao(c.id);
+    if (r.ok) setCodigos({ itens: [r.valor], unidade: nomeDe(listas.unidades, c.unidadeId) });
+    else setAviso(r.erro);
+    carregar();
+  };
+
+  const fecharPaineis = () => { setAviso(""); setForm(null); setImportando(false); setRedefinir(null); setTemporaria(null); setNovoCodigo(null); };
+
   return (
     <>
       <div className="js-pagehead">
         <div>
           <h1 className="js-h1">Colaboradores</h1>
-          <p className="js-sub">{todos.filter((c) => c.ativo).length} ativos de {todos.length} cadastrados{podeEditar ? "" : " · somente leitura"}</p>
+          <p className="js-sub">
+            {todos.filter((c) => c.ativo).length} ativos de {todos.length} cadastrados{podeEditar ? "" : " · somente leitura"}
+            {semLider > 0 && <> · <button type="button" className="js-link" onClick={() => setLiderId(SEM_LIDER)}>{semLider} sem líder</button></>}
+          </p>
         </div>
         {podeEditar && (
           <div className="js-actions">
             <button type="button" className="js-btn js-btn--secondary" onClick={() => setLideresAberto((a) => !a)} aria-expanded={lideresAberto}>Líderes</button>
-            <button type="button" className="js-btn js-btn--secondary" onClick={() => { setAviso(""); setForm(null); setImportando(true); }}>Importar CSV</button>
-            <button type="button" className="js-btn" onClick={() => { setAviso(""); setImportando(false); setForm({ ...VAZIO }); }}>Adicionar colaborador</button>
+            <button type="button" className="js-btn js-btn--secondary" onClick={() => { fecharPaineis(); setImportando(true); }}>Importar planilha</button>
+            <button type="button" className="js-btn" onClick={() => { fecharPaineis(); setForm({ ...VAZIO }); }}>Adicionar colaborador</button>
           </div>
         )}
       </div>
 
       <div className="js-stack">
+        {codigos && <ListaCodigos itens={codigos.itens} unidade={codigos.unidade} onFechar={() => setCodigos(null)} />}
         {form && podeEditar && (
           <FormColaborador
             inicial={form}
             listas={listas}
             onCancelar={() => setForm(null)}
-            onSalvo={(nome, novo) => { setForm(null); setAviso(`Cadastro de ${nome} ${novo ? "criado" : "atualizado"}.`); carregar(); }}
+            onSalvo={(nome, novo) => { setForm(null); setAviso(`Cadastro de ${nome} ${novo ? "criado. Para o primeiro acesso, gere o código de ativação no menu da linha" : "atualizado"}.`); carregar(); }}
           />
         )}
         {importando && podeEditar && (
-          <Importar listas={listas} cpfs={todos.map((c) => c.cpf)} onFechar={() => setImportando(false)} onImportado={(msg) => { setAviso(msg); carregar(); }} />
+          <Importar
+            listas={listas}
+            existentes={todos}
+            onFechar={() => setImportando(false)}
+            onImportado={(msg, itens, unidade) => { setImportando(false); setAviso(msg); if (itens.length) setCodigos({ itens, unidade }); carregar(); }}
+          />
         )}
         {lideresAberto && podeEditar && (
           <Lideres listas={listas} onFechar={() => setLideresAberto(false)} onSalvo={(msg) => { setAviso(msg); carregar(); }} />
@@ -112,6 +154,18 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
             </div>
           </div>
         )}
+        {novoCodigo && (
+          <div className="js-card js-card__body js-stack" role="alertdialog" aria-label="Gerar código de ativação">
+            <p className="js-text">
+              Gerar um código de ativação para <strong>{novoCodigo.nome}</strong>?
+              {novoCodigo.codigoExpiraEm ? " O código anterior deixa de valer." : ""} O código vale por 30 dias e só aparece uma vez.
+            </p>
+            <div className="js-actions">
+              <button type="button" className="js-btn" onClick={confirmarNovoCodigo}>Gerar código</button>
+              <button type="button" className="js-btn js-btn--secondary" onClick={() => setNovoCodigo(null)}>Cancelar</button>
+            </div>
+          </div>
+        )}
         {temporaria && (
           <div className="js-info js-info--strong" role="status">
             <div>
@@ -123,10 +177,11 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
         )}
 
         <div className="js-card">
-          <div className="js-filters">
+          <div className="js-filters js-filters--4">
             <Campo label="Buscar" type="search" placeholder="Nome, cargo ou CPF" value={busca} onChange={(e) => setBusca(e.target.value)} />
             <CampoSelect label="Unidade" value={unidadeId} onChange={(e) => setUnidadeId(e.target.value)} opcoes={listas.unidades} vazio="Todas" />
             <CampoSelect label="Setor" value={setorId} onChange={(e) => setSetorId(e.target.value)} opcoes={listas.setores} vazio="Todos" />
+            <CampoSelect label="Líder" value={liderId} onChange={(e) => setLiderId(e.target.value)} opcoes={[{ id: SEM_LIDER, nome: "Sem líder" }, ...listas.lideres]} vazio="Todos" />
           </div>
           <div className="js-table-wrap">
             <table className="js-table">
@@ -143,33 +198,33 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
                 </tr>
               </thead>
               <tbody>
-                {lista.map((c) => (
-                  <tr key={c.id} className={c.ativo ? "" : "is-off"}>
-                    <td className="js-table__strong">{c.nome}</td>
-                    <td className="js-nowrap">{formatarCpf(c.cpf)}</td>
-                    <td>{nomeDe(listas.unidades, c.unidadeId)}</td>
-                    <td>{nomeDe(listas.setores, c.setorId)}</td>
-                    <td>{c.cargo}</td>
-                    <td>{nomeDe(listas.lideres, c.liderId)}</td>
-                    <td>
-                      <span className={"js-tag" + (c.ativo ? (c.senhaDefinida ? " js-tag--ok" : " js-tag--warn") : "")}>
-                        {!c.ativo ? "Inativo" : c.senhaDefinida ? "Ativo" : "Primeiro acesso pendente"}
-                      </span>
-                    </td>
-                    {podeEditar && (
-                      <td className="is-num">
-                        <MenuLinha
-                          rotulo={`Ações para ${c.nome}`}
-                          itens={[
-                            { texto: "Editar", acao: () => { setAviso(""); setImportando(false); setForm({ ...c }); window.scrollTo({ top: 0 }); } },
-                            { texto: c.ativo ? "Desativar" : "Reativar", acao: () => alternarAtivo(c) },
-                            ...(repo.redefinirSenhaColaborador && c.ativo ? [{ texto: "Redefinir senha", acao: () => { setAviso(""); setTemporaria(null); setRedefinir(c); } }] : []),
-                          ]}
-                        />
-                      </td>
-                    )}
-                  </tr>
-                ))}
+                {lista.map((c) => {
+                  const s = situacao(c);
+                  return (
+                    <tr key={c.id} className={c.ativo ? "" : "is-off"}>
+                      <td className="js-table__strong">{c.nome}</td>
+                      <td className="js-nowrap">{c.cpf ? formatarCpf(c.cpf) : <span className="js-muted">Não informado</span>}</td>
+                      <td>{nomeDe(listas.unidades, c.unidadeId)}</td>
+                      <td>{nomeDe(listas.setores, c.setorId)}</td>
+                      <td>{c.cargo}</td>
+                      <td>{c.liderId ? nomeDe(listas.lideres, c.liderId) : <span className="js-muted">Sem líder</span>}</td>
+                      <td><span className={"js-tag" + s.classe}>{s.texto}</span></td>
+                      {podeEditar && (
+                        <td className="is-num">
+                          <MenuLinha
+                            rotulo={`Ações para ${c.nome}`}
+                            itens={[
+                              { texto: "Editar", acao: () => { fecharPaineis(); setForm({ ...c, cpf: c.cpf ?? "" }); window.scrollTo({ top: 0 }); } },
+                              ...(c.ativo && !c.senhaDefinida ? [{ texto: c.codigoExpiraEm ? "Gerar novo código de ativação" : "Gerar código de ativação", acao: () => { fecharPaineis(); setNovoCodigo(c); window.scrollTo({ top: 0 }); } }] : []),
+                              { texto: c.ativo ? "Desativar" : "Reativar", acao: () => alternarAtivo(c) },
+                              ...(repo.redefinirSenhaColaborador && c.ativo && c.senhaDefinida ? [{ texto: "Redefinir senha", acao: () => { fecharPaineis(); setRedefinir(c); window.scrollTo({ top: 0 }); } }] : []),
+                            ]}
+                          />
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {lista.length === 0 && <p className="js-empty">Nenhum colaborador encontrado.</p>}
@@ -181,13 +236,13 @@ export default function AdminColaboradores({ podeEditar }: { podeEditar: boolean
 }
 
 function FormColaborador({ inicial, listas, onCancelar, onSalvo }: { inicial: Form; listas: Listas; onCancelar: () => void; onSalvo: (nome: string, novo: boolean) => void }) {
-  const [f, setF] = useState<Form>({ ...inicial, cpf: formatarCpf(inicial.cpf) });
+  const [f, setF] = useState<Form>({ ...inicial, cpf: inicial.cpf ? formatarCpf(inicial.cpf) : "" });
   const [erro, setErro] = useState("");
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setF((x) => ({ ...x, [k]: v }));
 
   const salvar = async (e: FormEvent) => {
     e.preventDefault();
-    const r = await getRepo().salvarColaborador({ ...f, cpf: soDigitos(f.cpf) });
+    const r = await getRepo().salvarColaborador({ ...f, cpf: soDigitos(f.cpf) || null });
     if (r.ok) onSalvo(r.valor.nome, !f.id);
     else setErro(r.erro);
   };
@@ -198,12 +253,12 @@ function FormColaborador({ inicial, listas, onCancelar, onSalvo }: { inicial: Fo
       <div className="js-card__body js-form">
         <div className="js-grid2">
           <Campo label="Nome completo" value={f.nome} onChange={(e) => set("nome", e.target.value)} required />
-          <Campo label="CPF" inputMode="numeric" placeholder="000.000.000-00" value={f.cpf} onChange={(e) => set("cpf", mascaraCpf(e.target.value))} required />
+          <Campo label="CPF" opcional inputMode="numeric" placeholder="000.000.000-00" value={f.cpf} onChange={(e) => set("cpf", mascaraCpf(e.target.value))} dica="Se ficar em branco, a pessoa informa no primeiro acesso." />
           <CampoSelect label="Unidade" value={f.unidadeId} onChange={(e) => set("unidadeId", e.target.value)} opcoes={listas.unidades} vazio="Selecione" required />
           <CampoSelect label="Setor" value={f.setorId} onChange={(e) => set("setorId", e.target.value)} opcoes={listas.setores} vazio="Selecione" required />
           <Campo label="Cargo" value={f.cargo} onChange={(e) => set("cargo", e.target.value)} required />
           <CampoSelect label="Líder" opcional value={f.liderId ?? ""} onChange={(e) => set("liderId", e.target.value || null)} opcoes={listas.lideres} vazio="Sem líder" />
-          <Campo label="Data de admissão" type="date" value={f.dataAdmissao ?? ""} onChange={(e) => set("dataAdmissao", e.target.value || null)} dica="Conferida no primeiro acesso." />
+          <Campo label="Data de admissão" opcional type="date" value={f.dataAdmissao ?? ""} onChange={(e) => set("dataAdmissao", e.target.value || null)} />
         </div>
         <Erro>{erro}</Erro>
         <div className="js-actions">
@@ -215,32 +270,77 @@ function FormColaborador({ inicial, listas, onCancelar, onSalvo }: { inicial: Fo
   );
 }
 
-/** Importar planilha: lê o arquivo, mostra a prévia com os erros por linha e só grava depois da confirmação */
-function Importar({ listas, cpfs, onFechar, onImportado }: { listas: Listas; cpfs: string[]; onFechar: () => void; onImportado: (msg: string) => void }) {
+/**
+ * Importar planilha (CSV ou XLSX com nome, data de admissão e cargo): o RH escolhe a unidade do arquivo, revisa
+ * todas as linhas (setor sugerido pelo cargo, editável; cargos sem correspondência destacados) e só então importa.
+ */
+function Importar({ listas, existentes, onFechar, onImportado }: {
+  listas: Listas; existentes: Colaborador[]; onFechar: () => void;
+  onImportado: (msg: string, codigos: CodigoAtivacao[], unidade: string) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
-  const [previa, setPrevia] = useState<Previa | null>(null);
+  const [unidadeId, setUnidadeId] = useState("");
+  const [cargos, setCargos] = useState<ConfigCargos | null>(null);
   const [arquivo, setArquivo] = useState("");
-  const [relatorio, setRelatorio] = useState<{ numero: number; nome: string; erros: string[] }[] | null>(null);
+  const [linhas, setLinhas] = useState<LinhaRevisao[] | null>(null);
+  const [erro, setErro] = useState("");
+  const [lendo, setLendo] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [soDestaques, setSoDestaques] = useState(false);
+  const [tardios, setTardios] = useState<{ numero: number; nome: string; erro: string }[]>([]);
+
+  useEffect(() => {
+    let vivo = true;
+    getRepo().configuracoes().then((p) => { if (vivo && p) setCargos(p.cargos); });
+    return () => { vivo = false; };
+  }, []);
 
   const ler = async (file: File | undefined) => {
-    if (!file) return;
-    setRelatorio(null);
-    setArquivo(file.name);
-    setPrevia(montarPrevia(await file.text(), { ...listas, cpfsExistentes: cpfs }));
     if (input.current) input.current.value = "";
+    if (!file || !cargos) return;
+    setErro("");
+    setLinhas(null);
+    setTardios([]);
+    setArquivo(file.name);
+    setLendo(true);
+    try {
+      if (file.size > 10 * 1024 * 1024) throw new Error("grande");
+      const planilha = await lerPlanilha(file);
+      const r = montarRevisao(planilha, { unidadeId, setores: listas.setores, lideres: listas.lideres, cargos, existentes });
+      if (r.erroGeral !== null) setErro(r.erroGeral);
+      else setLinhas(r.linhas);
+    } catch (e) {
+      const m = e instanceof Error ? e.message : "";
+      setErro(m === "xls" ? "Arquivo .xls (Excel antigo): abra no Excel e salve como .xlsx ou CSV."
+        : m === "grande" ? "Arquivo grande demais (máximo de 10 MB)."
+        : "Não consegui ler o arquivo. Use uma planilha .xlsx ou .csv.");
+    } finally {
+      setLendo(false);
+    }
   };
 
-  const validas = previa?.linhas.filter((l) => l.dados) ?? [];
-  const comErro = previa?.linhas.filter((l) => !l.dados) ?? [];
+  const mudarSetor = (numero: number, setorId: string) =>
+    setLinhas((ls) => ls && ls.map((l) => (l.numero === numero ? { ...l, setorId, semCorrespondencia: false } : l)));
+
+  const prontas = linhas?.filter((l) => !l.erros.length) ?? [];
+  const comErro = linhas?.filter((l) => l.erros.length) ?? [];
+  const semCorrespondencia = prontas.filter((l) => l.semCorrespondencia);
+  const visiveis = (linhas ?? []).filter((l) => !soDestaques || l.erros.length || l.semCorrespondencia || l.avisos.length);
+  const nomeUnidade = listas.unidades.find((u) => u.id === unidadeId)?.nome ?? "";
 
   const confirmar = async () => {
-    const r = await getRepo().importarColaboradores(validas.map((l) => l.dados!));
+    setEnviando(true);
+    const r = await getRepo().importarColaboradores(prontas.map((l) => paraColaborador(l, unidadeId)));
+    setEnviando(false);
     // Erros que só o repositório pegou (por exemplo, CPF cadastrado por outra pessoa no meio do caminho)
-    const tardios = r.erros.map((e) => ({ numero: validas[e.linha - 1].numero, nome: validas[e.linha - 1].nome, erros: [e.erro] }));
-    const erros = [...comErro.map((l) => ({ numero: l.numero, nome: l.nome, erros: l.erros })), ...tardios].sort((a, b) => a.numero - b.numero);
-    setRelatorio(erros);
-    setPrevia(null);
-    onImportado(`${r.importados} ${r.importados === 1 ? "colaborador importado" : "colaboradores importados"}${erros.length ? `, ${erros.length} ${erros.length === 1 ? "linha com erro" : "linhas com erro"}` : ""}.`);
+    const t = r.erros.map((e) => ({ numero: prontas[e.linha - 1]?.numero ?? 0, nome: prontas[e.linha - 1]?.nome ?? "", erro: e.erro }));
+    if (!r.importados) { setTardios(t); setErro(t.length ? "Nenhuma linha foi importada." : "Não foi possível importar agora."); return; }
+    const naoImportadas = comErro.length + t.length;
+    onImportado(
+      `${r.importados} ${r.importados === 1 ? "colaborador importado" : "colaboradores importados"} em ${nomeUnidade}` +
+        (naoImportadas ? `; ${naoImportadas} ${naoImportadas === 1 ? "linha não importada" : "linhas não importadas"} (${t.map((x) => `linha ${x.numero}: ${x.erro}`).concat(comErro.length ? [`${comErro.length} com erro na revisão`] : []).join("; ")})` : "") + ".",
+      r.codigos, nomeUnidade,
+    );
   };
 
   return (
@@ -250,52 +350,143 @@ function Importar({ listas, cpfs, onFechar, onImportado }: { listas: Listas; cpf
         <button type="button" className="js-btn js-btn--ghost js-btn--sm" onClick={onFechar}>Fechar</button>
       </div>
       <div className="js-card__body js-stack">
-        <p className="js-text">CSV com as colunas nome, cpf, unidade, setor, cargo, lider e, opcional, admissao (dd/mm/aaaa). Você vê a prévia antes de confirmar.</p>
+        <p className="js-text">
+          Planilha <strong>.xlsx</strong> ou <strong>.csv</strong> com as colunas de <strong>nome</strong>, <strong>data de admissão</strong> e <strong>cargo</strong>
+          {" "}(CPF, setor e líder são opcionais). O setor é sugerido pelo cargo e você revisa tudo antes de importar.
+          Cada pessoa importada recebe um código de ativação para o primeiro acesso.
+        </p>
+        <div className="js-grid2">
+          <CampoSelect
+            label="Unidade do arquivo" value={unidadeId} onChange={(e) => { setUnidadeId(e.target.value); setLinhas(null); setErro(""); }}
+            opcoes={listas.unidades} vazio="Selecione" dica="Vale para todas as linhas do arquivo." required disabled={!!linhas}
+          />
+        </div>
         <div className="js-actions">
-          <label className="js-btn js-btn--secondary">
-            Escolher arquivo
-            <input ref={input} type="file" accept=".csv,text/csv" className="js-sr" onChange={(e) => ler(e.target.files?.[0])} />
+          <label className={"js-btn js-btn--secondary" + (!unidadeId || !cargos || lendo ? " is-disabled" : "")} aria-disabled={!unidadeId || !cargos || lendo}>
+            {lendo ? "Lendo..." : linhas ? "Escolher outro arquivo" : "Escolher arquivo"}
+            <input ref={input} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="js-sr" disabled={!unidadeId || !cargos || lendo} onChange={(e) => ler(e.target.files?.[0])} />
           </label>
           <button type="button" className="js-btn js-btn--ghost" onClick={() => baixarArquivo("modelo-colaboradores.csv", modeloCsv(), "text/csv;charset=utf-8")}>Baixar modelo CSV</button>
+          {!unidadeId && <span className="js-hint">Escolha a unidade antes do arquivo.</span>}
         </div>
-
-        {previa && (
-          previa.erroGeral ? <Erro>{previa.erroGeral}</Erro> : (
-            <>
-              <p className="js-text"><strong>{arquivo}</strong>: {validas.length} {validas.length === 1 ? "linha pronta" : "linhas prontas"} para importar, {comErro.length} com erro (não serão importadas).</p>
-              <div className="js-card js-table-wrap">
-                <table className="js-table">
-                  <thead><tr><th scope="col">Linha</th><th scope="col">Nome</th><th scope="col">CPF</th><th scope="col">Situação</th></tr></thead>
-                  <tbody>
-                    {previa.linhas.map((l) => (
-                      <tr key={l.numero}>
-                        <td>{l.numero}</td>
-                        <td>{l.nome}</td>
-                        <td className="js-nowrap">{l.cpf.length === 11 ? formatarCpf(l.cpf) : l.cpf}</td>
-                        <td>{l.dados ? <span className="js-tag js-tag--ok">Pronta</span> : <span className="js-tag js-tag--err">{l.erros.join("; ")}</span>}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <div className="js-actions">
-                {validas.length > 0 && (
-                  <button type="button" className="js-btn" onClick={confirmar}>Importar {validas.length} {validas.length === 1 ? "colaborador" : "colaboradores"}</button>
-                )}
-                <button type="button" className="js-btn js-btn--secondary" onClick={() => setPrevia(null)}>Cancelar</button>
-              </div>
-            </>
-          )
+        <Erro>{erro}</Erro>
+        {tardios.length > 0 && (
+          <ul className="js-list">{tardios.map((t) => <li key={t.numero}>Linha {t.numero}{t.nome ? ` (${t.nome})` : ""}: {t.erro}</li>)}</ul>
         )}
 
-        {relatorio && relatorio.length > 0 && (
-          <div className="js-info js-info--strong">
-            <div>
-              <strong>Linhas com erro</strong> (corrija na planilha e importe só essas de novo):
-              <ul className="js-list">
-                {relatorio.map((e) => <li key={e.numero}>Linha {e.numero}{e.nome ? ` (${e.nome})` : ""}: {e.erros.join("; ")}</li>)}
-              </ul>
+        {linhas && (
+          <>
+            <p className="js-text">
+              <strong>{arquivo}</strong> · {nomeUnidade}: {prontas.length} {prontas.length === 1 ? "linha pronta" : "linhas prontas"} para importar
+              {semCorrespondencia.length > 0 && <>, <strong>{semCorrespondencia.length} com cargo sem correspondência</strong> (destacadas: confira o setor)</>}
+              {comErro.length > 0 && <>, {comErro.length} com erro (não serão importadas)</>}.
+            </p>
+            <label className="js-qitem__check">
+              <input type="checkbox" checked={soDestaques} onChange={(e) => setSoDestaques(e.target.checked)} />
+              Mostrar só as linhas destacadas e com erro
+            </label>
+            <div className="js-card js-table-wrap">
+              <table className="js-table js-table--revisao">
+                <thead>
+                  <tr><th scope="col">Linha</th><th scope="col">Nome</th><th scope="col">Admissão</th><th scope="col">Cargo</th><th scope="col">Setor</th><th scope="col">Situação</th></tr>
+                </thead>
+                <tbody>
+                  {visiveis.map((l) => (
+                    <tr key={l.numero} className={l.erros.length ? "is-erro" : l.semCorrespondencia ? "is-alerta" : ""}>
+                      <td>{l.numero}</td>
+                      <td className="js-table__strong">{l.nome || <span className="js-muted">(vazio)</span>}</td>
+                      <td className="js-nowrap">{l.admissao ? dataBr(l.admissao) : l.admissaoTexto || <span className="js-muted">(vazia)</span>}</td>
+                      <td>{l.cargo}</td>
+                      <td>
+                        <select className="js-input js-input--sm" aria-label={`Setor de ${l.nome || `linha ${l.numero}`}`} value={l.setorId} onChange={(e) => mudarSetor(l.numero, e.target.value)} disabled={l.erros.length > 0}>
+                          {listas.setores.map((s) => <option key={s.id} value={s.id}>{s.nome}</option>)}
+                        </select>
+                      </td>
+                      <td>
+                        {l.erros.length ? <span className="js-tag js-tag--err">{l.erros.join("; ")}</span>
+                          : l.semCorrespondencia ? <span className="js-tag js-tag--warn">Cargo sem correspondência</span>
+                          : <span className="js-tag js-tag--ok">Pronta</span>}
+                        {l.avisos.map((a) => <span key={a} className="js-hint js-block">{a}</span>)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {visiveis.length === 0 && <p className="js-empty">Nenhuma linha destacada ou com erro.</p>}
             </div>
+            <div className="js-actions">
+              {prontas.length > 0 && (
+                <button type="button" className="js-btn" onClick={confirmar} disabled={enviando}>
+                  {enviando ? "Importando..." : `Confirmar e importar ${prontas.length} ${prontas.length === 1 ? "colaborador" : "colaboradores"}`}
+                </button>
+              )}
+              <button type="button" className="js-btn js-btn--secondary" onClick={() => { setLinhas(null); setErro(""); }}>Cancelar</button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Códigos de ativação recém-gerados: aparecem UMA vez (no banco, só o hash). O RH baixa o PDF para imprimir e
+ * recortar, ou o CSV. Fechar sem baixar pede confirmação.
+ */
+function ListaCodigos({ itens, unidade, onFechar }: { itens: CodigoAtivacao[]; unidade: string; onFechar: () => void }) {
+  const [baixou, setBaixou] = useState(false);
+  const [confirmando, setConfirmando] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ block: "start" }); ref.current?.focus(); }, []);
+  const nomeArquivo = `codigos-ativacao-${(unidade || "colaborador").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${hoje()}`;
+  const endereco = `${window.location.host}${ROUTES.jobsColaborador}`;
+
+  const pdf = () => { baixarArquivo(`${nomeArquivo}.pdf`, codigosPdf(itens, { unidade, geradoEm: hoje(), endereco }) as BlobPart, "application/pdf"); setBaixou(true); };
+  const csv = () => { baixarArquivo(`${nomeArquivo}.csv`, codigosCsv(itens), "text/csv;charset=utf-8"); setBaixou(true); };
+
+  return (
+    <div className="js-card js-codigos" ref={ref} tabIndex={-1} role="region" aria-label="Códigos de ativação">
+      <div className="js-card__head">
+        <h2 className="js-h2">{itens.length === 1 ? "Código de ativação" : `Códigos de ativação (${itens.length})`}</h2>
+      </div>
+      <div className="js-card__body js-stack">
+        <p className="js-info js-info--strong">
+          <JobsIcon size={18}>{JOBS_ICONS.lock}</JobsIcon>
+          <span>
+            <strong>{itens.length === 1 ? "Este código só aparece agora." : "Esta lista só aparece agora."}</strong> Baixe o PDF para imprimir (ou o CSV) antes de fechar:
+            depois, os códigos não podem ser vistos de novo, só gerados outros. Cada código vale uma vez, por 30 dias. Entregue pessoalmente.
+          </span>
+        </p>
+        <div className="js-actions">
+          <button type="button" className="js-btn" onClick={pdf}>Baixar PDF para imprimir</button>
+          <button type="button" className="js-btn js-btn--secondary" onClick={csv}>Baixar CSV</button>
+        </div>
+        <div className="js-table-wrap">
+          <table className="js-table">
+            <thead><tr><th scope="col">Nome</th><th scope="col">Setor</th><th scope="col">Código</th><th scope="col">Válido até</th></tr></thead>
+            <tbody>
+              {itens.map((i) => (
+                <tr key={i.colaboradorId}>
+                  <td className="js-table__strong">{i.nome}</td>
+                  <td>{i.setor}</td>
+                  <td className="js-nowrap"><code className="js-codigo">{formatarCodigo(i.codigo)}</code></td>
+                  <td className="js-nowrap">{dataBr(i.expiraEm)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {confirmando ? (
+          <div className="js-stack" role="alertdialog" aria-label="Fechar sem baixar">
+            <p className="js-text"><strong>Você ainda não baixou {itens.length === 1 ? "o código" : "a lista"}.</strong> Fechar mesmo assim? {itens.length === 1 ? "Ele não aparece" : "Os códigos não aparecem"} de novo.</p>
+            <div className="js-actions">
+              <button type="button" className="js-btn js-btn--secondary" onClick={onFechar}>Fechar sem baixar</button>
+              <button type="button" className="js-btn" onClick={() => setConfirmando(false)}>Voltar</button>
+            </div>
+          </div>
+        ) : (
+          <div className="js-actions">
+            <button type="button" className="js-btn js-btn--secondary" onClick={() => (baixou ? onFechar() : setConfirmando(true))}>{baixou ? "Concluir" : "Fechar"}</button>
           </div>
         )}
       </div>

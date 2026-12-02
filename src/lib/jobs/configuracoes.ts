@@ -32,8 +32,12 @@ export type Configuracoes = ConfigPrivacidade & ConfigCanal & {
 
 export type QuestionarioVersao = { versao: number; dimensoes: Dimensao[]; criadaEm: string };
 
-export type SecaoConfig = "privacidade" | "canal" | "questionario";
-export const NOME_SECAO: Record<SecaoConfig, string> = { privacidade: "Privacidade", canal: "Canal de Ética", questionario: "Questionário" };
+/** Setor pelo cargo (importação): cargo que contém o termo (palavras inteiras, sem diferenciar acentos) vai para o setor */
+export type RegraCargo = { termo: string; setorId: ID };
+export type ConfigCargos = { regras: RegraCargo[]; /** Cargos sem correspondência */ setorPadraoId: ID };
+
+export type SecaoConfig = "privacidade" | "canal" | "questionario" | "cargos";
+export const NOME_SECAO: Record<SecaoConfig, string> = { privacidade: "Privacidade", canal: "Canal de Ética", questionario: "Questionário", cargos: "Setor pelo cargo" };
 export type Mudanca = { campo: string; de: string | null; para: string | null };
 /** Histórico: data e hora (é o RH alterando configurações, não dado de colaborador) */
 export type RegistroConfig = { id: ID; em: string; usuarioNome: string; secao: SecaoConfig; mudancas: Mudanca[] };
@@ -44,6 +48,8 @@ export type PainelConfiguracoes = {
   questionario: QuestionarioVersao;
   /** Título do ciclo aberto (o questionário não pode ser editado enquanto houver um) */
   cicloAberto: string | null;
+  /** Setor pelo cargo (só no painel interno; não é público) */
+  cargos: ConfigCargos;
   historico: RegistroConfig[];
 };
 
@@ -62,6 +68,18 @@ export const CONFIG_INICIAL: Configuracoes = {
   avisoVersao: AVISO_VERSAO_INICIAL,
   avisoVersaoEm: AVISO_DATA_INICIAL,
 };
+
+/**
+ * Setor pelo cargo, valores iniciais (pelo NOME do setor; o banco e a demo trocam pelo id). Os mesmos estão na
+ * migration 20261202150000_carreiras_ativacao.sql. Cargos sem correspondência: SETOR_PADRAO_INICIAL.
+ */
+export const REGRAS_CARGO_INICIAIS: [termo: string, setor: string][] = [
+  ...["recepcionista", "recepção", "reservas", "reserva", "mensageiro", "concierge", "telefonista"].map((t): [string, string] => [t, "Recepção"]),
+  ...["camareira", "camareiro", "governanta", "governante", "governança", "lavanderia", "arrumadeira", "rouparia"].map((t): [string, string] => [t, "Governança"]),
+  ...["garçom", "garçonete", "cozinheiro", "cozinheira", "cozinha", "copeiro", "copeira", "bartender", "barman", "chef", "confeiteiro", "confeiteira", "padeiro", "maître", "restaurante"].map((t): [string, string] => [t, "Alimentos e Bebidas"]),
+  ...["manutenção", "eletricista", "jardineiro", "jardineira", "encanador", "pintor", "piscineiro", "piscineira", "marceneiro"].map((t): [string, string] => [t, "Manutenção"]),
+];
+export const SETOR_PADRAO_INICIAL = "Administrativo";
 
 /** Versão 1 do questionário: as perguntas de questionario.ts, com os campos explícitos */
 export const QUESTIONARIO_INICIAL: Dimensao[] = normalizar(DIMENSOES);
@@ -115,7 +133,47 @@ export function validarCanal(d: unknown): Ok<ConfigCanal> {
   return { ok: true, valor: { prazoRetornoDias, prazoConclusaoDias } };
 }
 
+export const TERMO_MIN = 2;
+export const TERMO_MAX = 60;
+export const REGRAS_MAX = 400;
+/** Termo como fica guardado e comparado: sem espaços sobrando e em minúsculas (os acentos ficam, para leitura) */
+export const limparTermo = (t: string) => t.trim().replace(/\s+/g, " ").toLowerCase();
+const semAcento = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "");
+
+export function validarCargos(d: unknown, setores: { id: ID; nome: string }[]): Ok<ConfigCargos> {
+  const o = (d && typeof d === "object" ? d : {}) as Record<string, unknown>;
+  const existe = (id: unknown): id is ID => typeof id === "string" && setores.some((s) => s.id === id);
+  if (!existe(o.setorPadraoId)) return { ok: false, erro: "Escolha o setor dos cargos sem correspondência." };
+  if (!Array.isArray(o.regras) || o.regras.length > REGRAS_MAX) return { ok: false, erro: "Tabela de cargos inválida." };
+  const vistos = new Map<string, string>();
+  const regras: RegraCargo[] = [];
+  for (const r of o.regras as unknown[]) {
+    const x = (r && typeof r === "object" ? r : {}) as Record<string, unknown>;
+    const termo = typeof x.termo === "string" ? limparTermo(x.termo) : "";
+    if (termo.length < TERMO_MIN || termo.length > TERMO_MAX) return { ok: false, erro: `Cada termo precisa ter de ${TERMO_MIN} a ${TERMO_MAX} caracteres.` };
+    if (!existe(x.setorId)) return { ok: false, erro: "Tabela de cargos inválida." };
+    const chave = semAcento(termo);
+    if (vistos.has(chave)) return { ok: false, erro: `O termo "${termo}" aparece mais de uma vez.` };
+    vistos.set(chave, termo);
+    regras.push({ termo, setorId: x.setorId });
+  }
+  return { ok: true, valor: { regras, setorPadraoId: o.setorPadraoId } };
+}
+
 /* ---------- Diferenças (o que entra no histórico) ---------- */
+
+/** Por setor: a lista de termos antes e depois; e o setor dos cargos sem correspondência */
+export function mudancasCargos(a: ConfigCargos, b: ConfigCargos, setores: { id: ID; nome: string }[]): Mudanca[] {
+  const m: Mudanca[] = [];
+  const nome = (id: ID) => setores.find((s) => s.id === id)?.nome ?? "?";
+  const termos = (c: ConfigCargos, id: ID) => c.regras.filter((r) => r.setorId === id).map((r) => r.termo).sort((x, y) => x.localeCompare(y, "pt-BR")).join(", ");
+  for (const s of setores) {
+    const de = termos(a, s.id), para = termos(b, s.id);
+    if (de !== para) m.push({ campo: `Cargos de ${s.nome}`, de: de || "(nenhum)", para: para || "(nenhum)" });
+  }
+  if (a.setorPadraoId !== b.setorPadraoId) m.push({ campo: "Cargos sem correspondência", de: nome(a.setorPadraoId), para: nome(b.setorPadraoId) });
+  return m;
+}
 
 export function mudancasPrivacidade(a: ConfigPrivacidade, b: ConfigPrivacidade): Mudanca[] {
   const m: Mudanca[] = [];
